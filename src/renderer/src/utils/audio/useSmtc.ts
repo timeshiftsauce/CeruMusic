@@ -55,26 +55,36 @@ interface TrackMetadata {
   sourceArtworkUrl?: string
 }
 
-/** 原生通道可用的探测结果缓存。 */
-let nativeAvailable: boolean | null = null
+/** 原生通道可用性：只在确认可用后缓存，失败允许后续重试。 */
+let nativeAvailable = false
+/** 进行中的探测，避免并发重复 IPC。 */
+let nativeProbe: Promise<boolean> | null = null
 
 function hasNativeBridge(): boolean {
   return typeof window !== 'undefined' && !!desktopBridge.api?.emi
 }
 
-/** 探测原生通道是否可用（结果会缓存，只探测一次）。 */
+/**
+ * 探测原生通道是否可用。
+ *
+ * 失败不再永久缓存：主进程可能在渲染进程挂载之后才完成原生模块初始化
+ * （旧版本的启动竞态），下一次播放/切歌应重新探测并切回原生通道。
+ */
 async function detectNative(): Promise<boolean> {
-  if (nativeAvailable !== null) return nativeAvailable
-  if (!hasNativeBridge()) {
-    nativeAvailable = false
-    return false
-  }
-  try {
-    nativeAvailable = await desktopBridge.api.emi.isAvailable()
-  } catch {
-    nativeAvailable = false
-  }
-  return nativeAvailable
+  if (nativeAvailable) return true
+  if (nativeProbe) return nativeProbe
+  if (!hasNativeBridge()) return false
+  nativeProbe = (async () => {
+    try {
+      nativeAvailable = await desktopBridge.api.emi.isAvailable()
+    } catch {
+      nativeAvailable = false
+    } finally {
+      nativeProbe = null
+    }
+    return nativeAvailable
+  })()
+  return nativeProbe
 }
 
 /**
@@ -98,7 +108,7 @@ class MediaSessionController {
   private visibilityBound = false
   // 原生通道可用性（异步探测，探测完成前先走浏览器通道，避免首帧无 metadata）
   private nativeReady = false
-  private nativeProbeStarted = false
+  private nativeProbeWarned = false
   private nativeEventHandler: (() => void) | null = null
   // 最近一次播放状态，原生通道需要显式同步
   private currentPlaybackState: MediaSessionPlaybackState = 'none'
@@ -120,9 +130,14 @@ class MediaSessionController {
    * 2. 封面异步转 data URL（带超时），成功后且仍是最新提交时再覆盖一次。
    * 修订号防止快速切歌时旧结果覆盖新结果。
    */
-  updateMetadata(metadata: TrackMetadata): void {
+  updateMetadata(metadata: TrackMetadata, allowProbe = true): void {
     this.lastMetadata = metadata
     const revision = ++this.metadataRevision
+
+    // 探测失败不写死：播放/切歌时再试一次，晚到的原生通道仍能接管。
+    // 原生推送失败后的回退调用传 allowProbe=false，避免“探测成功 → 推送失败 →
+    // 再次探测”的微任务递归。
+    if (!this.nativeReady && allowProbe) this.probeNative()
 
     // 原生通道：封面走字节流，直接异步下载原始图片 → 交给主进程。
     if (this.nativeReady && hasNativeBridge()) {
@@ -242,7 +257,7 @@ class MediaSessionController {
     } catch (error) {
       console.warn('原生通道更新元数据失败，回落 mediaSession:', error)
       this.nativeReady = false
-      this.updateMetadata(metadata)
+      this.updateMetadata(metadata, false)
     }
   }
 
@@ -325,6 +340,49 @@ class MediaSessionController {
   }
 
   /**
+   * 启动一次原生通道探测。
+   *
+   * 失败结果不缓存；播放/切歌（updateMetadata）时会再次触发，直到原生通道
+   * 就绪或确认不可用。
+   */
+  private probeNative(): void {
+    if (this.nativeReady || !hasNativeBridge()) return
+    void detectNative().then((ok) => {
+      if (ok) {
+        this.activateNative()
+      } else if (!this.nativeProbeWarned) {
+        this.nativeProbeWarned = true
+        console.warn(
+          '[SMTC-高清] 原生模块不可用 → 走浏览器通道，高清封面协议不会生效（开关无意义）'
+        )
+      }
+    })
+  }
+
+  /**
+   * 原生通道晚就绪时接管系统卡片。
+   *
+   * 首次探测可能早于主进程完成初始化（旧版本的启动竞态）；此时浏览器通道已经
+   * 提交过元数据，必须在这里把浏览器会话拆掉，并用最近一次元数据补齐原生卡片。
+   */
+  private activateNative(): void {
+    if (this.nativeReady) return
+    this.nativeReady = true
+    console.log('[emi] 使用原生系统媒体控件通道（高清封面）')
+    console.log('[SMTC-高清] 原生通道就绪 → 高清封面协议可用（受设置开关控制）')
+    // 关键：一旦原生就绪，必须把 Chromium 自己的 mediaSession 会话拆掉，
+    // 否则系统里会同时出现两张媒体卡片（一张插件的、一张浏览器原生的）。
+    this.releaseBrowserMediaSession()
+    this.bindNativeEvents()
+    // 用最近一次元数据立即刷新原生卡片。
+    if (this.lastMetadata) this.updateMetadata(this.lastMetadata)
+    // 晚激活时系统卡片的状态还停在 none，按最近一次已知状态补一次。
+    if (this.currentPlaybackState === 'playing' || this.currentPlaybackState === 'paused') {
+      this.updatePlaybackState(this.currentPlaybackState)
+    }
+  }
+
+  /**
    * 初始化媒体会话控制器。
    *
    * 会异步探测原生通道；探测成功后，后续 `updateMetadata` 自动走原生。
@@ -336,30 +394,8 @@ class MediaSessionController {
     this.audioElement = audioElement
     this.callbacks = callbacks
 
-    // 启动原生探测（只探一次）；探测成功则绑定原生事件回调。
-    if (!this.nativeProbeStarted) {
-      this.nativeProbeStarted = true
-      void detectNative().then((ok) => {
-        this.nativeReady = ok
-        if (ok) {
-          console.log('[emi] 使用原生系统媒体控件通道（高清封面）')
-          console.log('[SMTC-高清] 原生通道就绪 → 高清封面协议可用（受设置开关控制）')
-          // 关键：一旦原生就绪，必须把 Chromium 自己的 mediaSession 会话拆掉，
-          // 否则系统里会同时出现两张媒体卡片（一张插件的、一张浏览器原生的）。
-          this.releaseBrowserMediaSession()
-          this.bindNativeEvents()
-          // 用最近一次元数据立即刷新原生卡片
-          if (this.lastMetadata) this.updateMetadata(this.lastMetadata)
-        } else if (this.lastMetadata) {
-          // 探测期间已经提交过元数据 → 补一次 mediaSession 提交
-          this.updateMetadata(this.lastMetadata)
-        }
-        if (!ok)
-          console.warn(
-            '[SMTC-高清] 原生模块不可用 → 走浏览器通道，高清封面协议不会生效（开关无意义）'
-          )
-      })
-    }
+    // 启动原生探测；失败不会写死，下一次 updateMetadata 会重试。
+    this.probeNative()
 
     // 原生通道需要一个进度源（系统卡片的时间轴）。节流推送，避免 timeupdate 高频刷爆 IPC。
     this.bindNativeTimeline(audioElement)
@@ -536,6 +572,9 @@ class MediaSessionController {
    */
   updatePlaybackState(state: MediaSessionPlaybackState): void {
     this.currentPlaybackState = state
+
+    // 播放开始也可能是探测失败后的第一次恢复时机，不能只依赖元数据提交。
+    if (!this.nativeReady) this.probeNative()
 
     // 原生通道
     if (this.nativeReady && hasNativeBridge()) {
