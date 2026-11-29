@@ -77,16 +77,6 @@ const { Audio } = storeToRefs(controlAudio)
 const { list, userInfo } = storeToRefs(localUserStore)
 const { player } = storeToRefs(globalPlayStatus)
 const songInfo = computed(() => player.value.songInfo || ({} as any))
-const playModeLabel = computed(() => {
-  if (playMode.value === PlayMode.RANDOM) return '随机播放'
-  if (playMode.value === PlayMode.SINGLE) return '单曲循环'
-  return '顺序播放'
-})
-const playModeIcon = computed(() => {
-  if (playMode.value === PlayMode.RANDOM) return 'icon-suijibofang'
-  if (playMode.value === PlayMode.SINGLE) return 'icon-bofang-xunhuanbofang'
-  return 'icon-shunxubofangtubiao'
-})
 
 const {} = controlAudio
 
@@ -385,6 +375,24 @@ const toggleDesktopLyric = async () => {
 // let playbackPosition = 0
 let isFull = false
 
+// 获取播放模式图标类名
+const playModeTip = ref('')
+const playModeIconClass = computed(() => {
+  switch (playMode.value) {
+    case PlayMode.SEQUENCE:
+      playModeTip.value = '顺序播放'
+      return 'iconfont icon-shunxubofangtubiao'
+    case PlayMode.RANDOM:
+      playModeTip.value = '随机播放'
+      return 'iconfont icon-suijibofang'
+    case PlayMode.SINGLE:
+      playModeTip.value = '单曲循环'
+      return 'iconfont icon-bofang-xunhuanbofang'
+    default:
+      return 'iconfont icon-shunxubofangtubiao'
+  }
+})
+
 // 音量控制相关
 const showVolumeSlider = ref(false)
 const volumeBarRef = ref<HTMLDivElement | null>(null)
@@ -488,7 +496,8 @@ function globalControls(e) {
   if (e.detail.name === 'toggleFullPlay') {
     toggleFullPlay()
   } else if (e.detail.name === 'toggleLike') {
-    void onToggleLike('shortcut')  }
+    void onToggleLike('shortcut')
+  }
 }
 
 onMounted(async () => {
@@ -667,7 +676,8 @@ const onToggleLike = async (location:'player'|'shortcut'='player') => {
       }
       return previous
     })
-  } catch(error) {MessagePlugin.error(error instanceof Error?error.message:'操作失败，请稍后重试')}}
+  } catch(error) {MessagePlugin.error(error instanceof Error?error.message:'操作失败，请稍后重试')}
+}
 
 const onDownload = async () => {
   try {
@@ -1654,21 +1664,18 @@ watch(showFullPlay, (val) => {
             </t-button>
           </t-tooltip>
 
-          <!-- 单个按钮循环切换三种播放模式 -->
-          <div class="play-mode-controls" aria-label="播放模式">
+          <!-- 播放模式按钮 -->
+          <t-tooltip :content="playModeTip">
             <t-button
               class="control-btn mode-btn"
+              :aria-label="'切换播放模式，当前' + playModeTip"
               shape="circle"
               variant="text"
-              :aria-label="playModeLabel"
               @click.stop="updatePlayMode"
             >
-              <span class="play-mode-icon-wrap">
-                <i :class="['iconfont', playModeIcon, 'PlayMode']"></i>
-                <span v-if="playMode === PlayMode.SINGLE" class="single-mode-mark">1</span>
-              </span>
+              <i :class="playModeIconClass + ' ' + 'PlayMode'" style="width: 1.4em"></i>
             </t-button>
-          </div>
+          </t-tooltip>
 
           <!-- 桌面歌词开关按钮 -->
           <t-tooltip
@@ -2321,13 +2328,6 @@ watch(showFullPlay, (val) => {
     align-items: center;
     gap: 10px;
 
-    .play-mode-controls {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      flex: 0 0 auto;
-    }
-
     .control-btn {
       background: transparent;
       border: none;
@@ -2343,22 +2343,6 @@ watch(showFullPlay, (val) => {
 
       .iconfont {
         font-size: 18px;
-      }
-
-      .play-mode-icon-wrap {
-        position: relative;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-      }
-
-      .single-mode-mark {
-        position: absolute;
-        right: -4px;
-        bottom: -3px;
-        font-size: 8px;
-        line-height: 10px;
-        font-weight: 700;
       }
 
       &:hover {
@@ -2518,12 +2502,8 @@ watch(showFullPlay, (val) => {
     display: none;
   }
 
-  .right-section .extra-controls .lt-room-btn {
+  .right-section .extra-controls .control-btn:nth-child(1) {
     display: none;
-  }
-
-  .right-section .extra-controls .play-mode-controls .control-btn {
-    display: flex;
   }
 }
 </style>
