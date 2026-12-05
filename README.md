@@ -309,6 +309,8 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 
 已有插件可以直接描述要改的行为，例如「用这个技能改当前歌单导入器，保留顺序和两首同名但 ID 不同的歌，构建后告诉我怎样在导入窗口验证」。接入自己的服务时，给助手接口说明、脱敏样例和期望结果即可。
 
+如果只有一个想法，可以先说「我想做一个澜音插件，请先问我从哪里打开、输入什么、希望看见什么」。如果已经明确只想了解某个 API，可以直接用中文或英文提问。需要联网的插件可以先让助手跑通随技能安装的本地 HTTP 曲库，再按自己获准使用的接口文档替换字段。[可运行的 HTTP 请求与返回示例](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/network.md#fixture)
+
 ### 在澜音里试用
 
 1. 进入生成的插件工程（示例为 `my-source`），运行 `npm run dev`，保留终端并等到 `CERU_BUILD_READY`。

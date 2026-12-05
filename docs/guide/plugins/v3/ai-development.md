@@ -54,3 +54,15 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 在同一会话追加一句「把林舟那首的歌名改为『晚风』，保留两首歌的 ID」。保存后等新的 `CERU_BUILD_READY`。再搜「晨光」应只看见许遥，搜「晚风」应只看见林舟。这样可以确认桌面加载了本次改动。
 
 完成后停止监听，在插件工程运行 `npm run build` 和 `npm run validate`。从开发预览移除该文件，回到普通「插件管理」添加刚生成的 JS，启用后再试上面的搜索。准备接入真实曲库时，给助手服务的请求格式、脱敏响应、分页规则和授权范围，使用你有权访问和分发的数据。[网络与分页](./network) · [构建、校验并安装](./publishing)
+
+## 5. 把示例换成你的需求
+
+如果你还没选插件类型，先告诉助手「我想做一个澜音插件，请先问我一个问题」。它会从用户要做的事和预期结果入手。已有具体目标时，也可以说「先解释怎么获取第二页，暂时不改工程」，或直接要求在现有 JS 工程修复某个行为。中文和英文都可以，代码中的 API 名和字段名保留原样。
+
+| 想实现的行为 | 让助手先复现的例子 |
+| --- | --- |
+| 粘贴三条记录，按 ID 去重 | 在桌面单行输入框粘贴示例数据，得到两首同名但歌手不同的歌。[文本导入器](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/import.md#fixture) |
+| 用 HTTP 搜索自己的曲库 | 启动示例自带的本机服务，观察请求、JSON 响应和下一页游标，再换成你的接口。[HTTP 音源](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/network.md#fixture) |
+| 点击侧栏按钮更新页面 | 沿着按钮、action ID 和 view ID 找到更新文本的逻辑。[页面与动作](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/views.md#fixture) |
+
+明确要上线时，告诉助手使用哪个仓库或订阅。验收通过后，使用最终 JS 的版本和完整文件 SHA-256 制作发布件，再从用户的下载链接重新获取，校验并按普通安装流程复测。如果社区投稿还在等待审核，交付记录应给出投稿链接和待验项。[发布和下载件复验](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/release.md)
