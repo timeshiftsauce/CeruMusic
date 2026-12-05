@@ -31,6 +31,10 @@ watch([frame, label, () => props.active], ([viewport, content, active], _, onCle
 </template>
 
 <style scoped>
+.text-belt,
+.text-belt > span {
+  font-weight: inherit;
+}
 .enabled {
   display: block;
   overflow: hidden;
