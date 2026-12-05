@@ -12,7 +12,7 @@ title: 编写隔离的 HTML 页面
 `web-surface` 模板让你用 DOM 编写界面。宿主从清单读取页面标题和打开方式；每次挂载，SDK 给这次实例传入 `ctx.root`。界面节点应当放进这个根节点。模板中的侧栏页、设置页和搜索插槽可以复用一个视图，所以每次挂载都要新建自己的节点与事件处理器。
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-web --template web-surface --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-web --template web-surface --lang ts
 cd my-web
 npm install
 npm run dev

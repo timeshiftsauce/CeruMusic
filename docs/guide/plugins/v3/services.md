@@ -12,8 +12,8 @@ title: 两个插件共用一个查询服务
 ## 1. 创建两个工程
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 catalog-provider --template web-surface --lang ts
-npx --yes create-ceru-plugin@3.0.0 catalog-reader --template web-surface --lang ts
+npx --yes create-ceru-plugin@3.0.2 catalog-provider --template web-surface --lang ts
+npx --yes create-ceru-plugin@3.0.2 catalog-reader --template web-surface --lang ts
 ```
 
 分别进入两个目录运行 `npm install`。以下改动合并进各自的 `ceru.plugin.json`，保留原有视图和文件映射。为使提供方启用时即可注册服务，移除它的 `manifest.entry.logic.activation`，保留 `module`。

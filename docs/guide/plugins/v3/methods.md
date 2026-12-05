@@ -65,7 +65,7 @@ const query = ref('')
 const visible = computed(() => groups.map(g => ({ ...g, methods: g.methods.filter(m => m.path.toLowerCase().includes(query.value.trim().toLowerCase())) })).filter(g => g.methods.length))
 </script>
 
-适用版本为 CLI / SDK 3.0.0。输入方法名或命名空间，例如 `queue.replace`、`storage`、`onIdle`。展开方法可查看签名、参数是否可省略及返回值。只读字段 `ctx.plugin`、`ctx.host` 和共享纯函数 `ctx.utils.lodash` 可在[完整类型](./reference#logic)查到。Vue、Provider、Guest 和视图桥接分别有自己的上下文。
+适用版本为 CLI / SDK 3.0.2。输入方法名或命名空间，例如 `queue.replace`、`storage`、`onIdle`。展开方法可查看签名、参数是否可省略及返回值。只读字段 `ctx.plugin`、`ctx.host` 和共享纯函数 `ctx.utils.lodash` 可在[完整类型](./reference#logic)查到。Vue、Provider、Guest 和视图桥接分别有自己的上下文。
 
 ## 先读一次签名
 

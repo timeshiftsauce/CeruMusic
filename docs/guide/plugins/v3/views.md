@@ -68,7 +68,7 @@ const { PageHeader } = useHostComponents()
 ## 动手试皮肤
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-skin --template player-skin --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-skin --template player-skin --lang ts
 cd my-skin
 npm install
 npm run dev

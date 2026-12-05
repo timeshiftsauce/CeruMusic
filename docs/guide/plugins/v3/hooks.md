@@ -33,7 +33,7 @@ Vue hooks 用来在组件里取桥接和状态。这里的 **操作 Hook** 在 L
 ## 第一步：创建播放规则插件
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 ceru-playback-rules --template playback-hook --lang ts
+npx --yes create-ceru-plugin@3.0.2 ceru-playback-rules --template playback-hook --lang ts
 cd ceru-playback-rules
 npm install
 npm test

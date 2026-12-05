@@ -37,7 +37,7 @@ npx --yes skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev
 在准备存放插件的目录运行以下命令。已有 v3 音源工程的作者可直接进入自己的工程，从最后一行开始。
 
 ```sh
-npx --yes create-ceru-plugin@3.0.1 morning-catalog --template source --lang ts
+npx --yes create-ceru-plugin@3.0.2 morning-catalog --template source --lang ts
 cd morning-catalog
 npm install
 npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
@@ -93,3 +93,5 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 | 让用户选择本地文件，或导入子插件 | 读文件要使用选择器返回的句柄。导入子插件则使用 Guest 适配器，分别测试选中和取消。[桌面服务](./desktop-api) · [Guest 适配器](./guests) |
 
 明确要上线时，告诉助手使用哪个仓库或订阅。验收通过后，使用最终 JS 的版本和完整文件 SHA-256 制作发布件，再从用户的下载链接重新获取，校验并按普通安装流程复测。如果社区投稿还在等待审核，交付记录应给出投稿链接和待验项。[发布和下载件复验](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/release.md)
+
+开发手机遥控器或局域网状态页时，可以让 AI 按多网卡、端口冲突和旧宿主三种情况验证访问地址。[局域网服务教程](./servers.md#在手机上打开局域网服务)

@@ -14,7 +14,7 @@ title: 账号、扫码登录与原生音乐库
 ## 实战一：修改扫码弹窗内部内容
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 ceru-account-demo --template account-qrcode --lang ts
+npx --yes create-ceru-plugin@3.0.2 ceru-account-demo --template account-qrcode --lang ts
 cd ceru-account-demo
 npm install
 npm run dev

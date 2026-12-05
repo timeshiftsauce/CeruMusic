@@ -34,12 +34,38 @@ export default definePlugin(async ctx => {
 })
 ```
 
-在桌面触发该 Logic 的激活条件，从插件日志复制地址。浏览器访问应看到 `ok`；停用插件后刷新应连接失败。端口由宿主分配，每次启动读取返回的 `url`。每个插件同时可开一个服务，多个路径写在同一处理函数里。需要其他设备接入时另外声明并获准 `network.serve.lan`，启动选项传 `lan: true`，设备使用电脑的局域网 IP 和实际端口。向局域网提供私人资源时，还需在业务处理函数中校验访问授权。
+在桌面触发该 Logic 的激活条件，从插件日志复制地址。浏览器访问应看到 `ok`；停用插件后刷新应连接失败。端口由宿主分配，每次启动读取返回的 `url`。每个插件同时可开一个服务，多个路径写在同一处理函数里。
+
+## 在手机上打开局域网服务
+
+桌面宿主集成 Core 3.0.2 起，服务启动成功时即可取得手机访问地址。保留本机服务权限，再在 `manifest.uses.permissions` 中声明局域网权限，并在用户开启局域网访问时申请授权。
+
+```json
+{ "key": "phone-lan", "name": "network.serve.lan", "reason": "让同一网络的手机访问伴屏" }
+```
+
+在前面示例的 Logic 入口中，用下面的代码启动服务并取得手机可用的健康检查地址。
+
+```ts
+const server = await ctx.server.serve(request => {
+  const path = new URL(request.url).pathname
+  return path === '/health' ? new Response('ok') : new Response(null, { status: 404 })
+}, {
+  lan: true,
+  permissionKey: 'local-audio',
+  lanPermissionKey: 'phone-lan'
+})
+ctx.effects.add(() => server.close())
+const phoneHealthUrls = (server.lanUrls ?? []).map(origin => new URL('/health', origin).href)
+ctx.log.info('手机可访问的健康检查地址', { urls: phoneHealthUrls })
+```
+
+在手机第一次连接前，侧栏就可以列出 `phoneHealthUrls`，供用户选择与手机同网段的地址。地址使用实际监听端口，即使请求的端口已被占用也能直接复制。仅本机监听或没有可枚举的 IPv4 网卡时，数组为空。旧宿主可能没有这个字段，可提示用户用电脑的局域网 IP 和 `server.port` 手动连接。`server.url` 的回环地址供电脑本机使用。
 
 ## 2. 播放模板自带的三秒音频
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 stream-demo --template encrypted-source --lang ts
+npx --yes create-ceru-plugin@3.0.2 stream-demo --template encrypted-source --lang ts
 cd stream-demo
 npm install
 npm run typecheck
@@ -55,7 +81,7 @@ npm run validate
 - 自定义流处理经 `ctx.streams.registerTransform` 注册，音源返回相应的 `stream.transform`。在清单声明 `streams.transform`，仅对能正确处理随机偏移的实现开启 seek。
 - 模板通过 `ctx.wasm.instantiate(resourceId)` 加载清单资源，模块应随插件一起构建。停用、撤权或用户换歌时，结束处理并释放在途资源。
 
-使用 Express、Koa 或 Node-API 模块时，需要独立的 Node 服务入口和单独的完全信任授权。普通 Web 请求见[HTTP 与实时连接](./network)，需要 Node 入口的配置、平台资源与签名步骤见[服务端开发参考](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.0/docs/SERVER-AND-STREAMS.md)。
+使用 Express、Koa 或 Node-API 模块时，需要独立的 Node 服务入口和单独的完全信任授权。普通 Web 请求见[HTTP 与实时连接](./network)，需要 Node 入口的配置、平台资源与签名步骤见[服务端开发参考](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/v3.0.2/docs/SERVER-AND-STREAMS.md)。
 
 ## 检查端口和跳播
 

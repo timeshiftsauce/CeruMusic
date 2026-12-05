@@ -10,8 +10,8 @@ title: CLI、脚手架与调试
 `create-ceru-plugin` 负责创建工程，`ceru-plugin` 负责在工程里执行检查、构建、预览和离线测试。建议从固定版本开始并提交工程自己的锁文件，团队成员随后用 `npm ci` 安装。
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0
-npx --yes create-ceru-plugin@3.0.0 my-plugin --template page-extension --lang ts
+npx --yes create-ceru-plugin@3.0.2
+npx --yes create-ceru-plugin@3.0.2 my-plugin --template page-extension --lang ts
 ```
 
 第一条在交互式终端打开向导；第二条填写全部参数，可用于脚本。工程建立后，从包含 `ceru.plugin.json` 的目录运行这些命令：

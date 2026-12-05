@@ -10,7 +10,7 @@ title: 注册音源并解析一首演示歌曲
 <PluginDiagram src="/plugins/v3/diagrams/source.svg" alt="搜索到的歌曲怎样交给播放器，搜索曲库、保留资源引用、点播时解析" />
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-source --template source --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-source --template source --lang ts
 cd my-source
 npm install
 npm run dev

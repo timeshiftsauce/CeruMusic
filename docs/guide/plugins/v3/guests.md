@@ -12,7 +12,7 @@ title: 让父插件管理 Guest 子插件
 ## 1. 生成并认识两个入口
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-adapter --template guest-adapter --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-adapter --template guest-adapter --lang ts
 cd my-adapter
 npm install
 ```

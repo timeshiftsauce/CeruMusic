@@ -19,12 +19,12 @@ description: 用官方 CLI 创建 Vue 插件，把构建产物加载到澜音桌
 ```sh
 node --version
 npm --version
-npx --yes create-ceru-plugin@3.0.0 ceru-counter --template page-extension --lang ts
+npx --yes create-ceru-plugin@3.0.2 ceru-counter --template page-extension --lang ts
 cd ceru-counter
 npm install
 ```
 
-- `create-ceru-plugin@3.0.0` 指定本教程使用的创建器版本，`ceru-counter` 是将生成的目录名。保留这个名字，下一课会继续使用同一工程。
+- `create-ceru-plugin@3.0.2` 指定本教程使用的创建器版本，`ceru-counter` 是将生成的目录名。保留这个名字，下一课会继续使用同一工程。
 - `--template page-extension` 选择自带侧栏页面的模板，`--lang ts` 选择 TypeScript。
 - 看到 `Created` 和目录路径，说明文件已经生成。进入该目录后应能找到 `package.json`、`ceru.plugin.json` 和 `src/Search.vue`。`npm install` 为这个工程安装 CLI、SDK 和编译依赖。
 

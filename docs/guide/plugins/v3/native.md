@@ -12,7 +12,7 @@ title: 用宿主组件展示原生歌单
 ## 1. 创建能直接打开的例子
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-library --template connected-library --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-library --template connected-library --lang ts
 cd my-library
 npm install
 npm run build

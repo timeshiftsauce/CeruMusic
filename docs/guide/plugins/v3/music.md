@@ -12,7 +12,7 @@ title: 搜索、播放与音源开发
 ## 实战一：搜索本地曲库并播放
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 ceru-library-search --template page-extension --lang ts
+npx --yes create-ceru-plugin@3.0.2 ceru-library-search --template page-extension --lang ts
 cd ceru-library-search
 npm install
 npm run dev

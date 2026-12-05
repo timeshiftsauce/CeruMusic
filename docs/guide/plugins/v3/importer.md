@@ -8,7 +8,7 @@ title: 导入一份文本歌单
 > 面向已有音乐元数据的插件作者。完成[快速开始](./quick-start)后，预计 8 分钟。你会把两首歌的标题交给宿主建单，核对去重与显示结果。
 
 ```sh
-npx --yes create-ceru-plugin@3.0.0 my-importer --template importer --lang ts
+npx --yes create-ceru-plugin@3.0.2 my-importer --template importer --lang ts
 cd my-importer
 npm install
 npm run dev
