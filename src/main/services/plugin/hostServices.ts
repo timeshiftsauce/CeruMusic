@@ -212,6 +212,8 @@ export class HostServices {
           'services.rooms.requestTrack',
           'services.devices.list',
           'services.devices.select',
+          'services.devices.refreshDlna',
+          'services.devices.disconnectDlna',
           'services.ai.generate',
           'services.tasks.schedule',
           'services.tasks.cancel',

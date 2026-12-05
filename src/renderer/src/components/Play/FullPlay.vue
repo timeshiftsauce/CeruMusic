@@ -35,7 +35,6 @@ import ScrollingText from './ScrollingText.vue'
 import { storeToRefs } from 'pinia'
 import { useSettingsStore } from '@renderer/store/Settings'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
-import { useDlnaStore } from '@renderer/store/dlna'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 
 // 全局播放模式设置
@@ -68,7 +67,6 @@ watch(
 )
 
 const settingsStore = useSettingsStore()
-const dlnaStore = useDlnaStore()
 const globalPlayStatus = useGlobalPlayStatusStore()
 const { player } = storeToRefs(globalPlayStatus)
 const lyricExtrasStore = useLyricExtrasStore()
@@ -591,11 +589,8 @@ const actualCoverImage = computed(() => {
 })
 
 const jumpTime = (e) => {
-  if (dlnaStore.currentDevice) {
-    MessagePlugin.warning('投屏模式下不支持拖拽进度')
-    return
-  }
-  if (Audio.value.audio) void seekTo(e.line.getLine().startTime / 1000).catch(console.warn)
+  if (Audio.value.audio) void seekTo(e.line.getLine().startTime / 1000)
+    .catch(error => MessagePlugin.warning('无法跳转播放位置：' + error.message))
 }
 // 窗口后台（最小化 / 隐藏到托盘 / 页面不可见）时暂停高开销动画与渲染。
 // 注意：隐藏到托盘时 document.hidden 不会变化，状态以主进程推送为准。

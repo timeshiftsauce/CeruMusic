@@ -104,7 +104,7 @@ const SERVICE_CAPABILITIES = {
     methods: ['getState', 'join', 'leave', 'requestTrack'],
     permissionGroups: ['roomsRead', 'roomsControl']
   },
-  devices: { methods: ['list', 'select'], permissionGroups: ['devices'] },
+  devices: { methods: ['list', 'select', 'refreshDlna', 'disconnectDlna'], permissionGroups: ['devices'] },
   ai: { methods: ['generate'], permissionGroups: ['ai'] },
   tasks: { methods: ['schedule', 'cancel'], permissionGroups: ['background'] }
 } as const
@@ -1079,7 +1079,8 @@ export default class DesktopPluginHost {
         service,
         version: '1.0.0',
         available: true,
-        methods: [...capability.methods],
+        methods: service === 'devices' && this.runtime?.descriptor.runtime !== 3
+          ? ['list', 'select'] : [...capability.methods],
         permissionGroups: [...capability.permissionGroups]
       }))
       if (method.endsWith('.list')) return entries
@@ -1281,8 +1282,10 @@ export default class DesktopPluginHost {
     }
     if (method.startsWith('services.devices.')) {
       const name = method.slice('services.devices.'.length)
+      if ((name === 'refreshDlna' || name === 'disconnectDlna') && this.runtime?.descriptor.runtime !== 3)
+        throw Error('此设备操作需要 V3 插件')
       await this.permissions.authorize(
-        data.args?.[name === 'list' ? 0 : 1]?.permissionKey,
+        data.args?.[name === 'list' || name === 'refreshDlna' ? 0 : 1]?.permissionKey,
         'devices.control'
       )
       return this.services.forward(method, data)

@@ -11415,13 +11415,13 @@ zwitch@^2.0.4:
     gl-matrix "4.0.0-beta.2"
     vitest "^4.1.10"
 
-"@shiqianjiang/ceru-plugin-core@3.0.2":
-  version "3.0.2"
-  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-core/-/ceru-plugin-core-3.0.2.tgz#1b83d73dffecb2a01fa8c618a9cc417924c37a7c"
-  integrity sha512-whG2gL3MZeuklJViN4AM8lqDZEyXW5ujOXV3a7MrTsPUPCSShV5WfnzNHmA77fHOFLOgzGguBfCTroeDjVHaTg==
+"@shiqianjiang/ceru-plugin-core@3.0.3":
+  version "3.0.3"
+  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-core/-/ceru-plugin-core-3.0.3.tgz#7a18978bffeff80aac60c6fc2e3a115b4810c2fa"
+  integrity sha512-q7ghmbKRSxCUT3m7o7LNlwwZYBcUie6tX5eT58/ZtooyJTi5s9gqhIDOdoreWCv9rO3MSIsyrfL+qx8f8ZFXdg==
   dependencies:
-    "@shiqianjiang/ceru-plugin-issuer" "3.0.2"
-    "@shiqianjiang/ceru-plugin-sdk" "3.0.2"
+    "@shiqianjiang/ceru-plugin-issuer" "3.0.3"
+    "@shiqianjiang/ceru-plugin-sdk" "3.0.3"
     axios "^1.13.2"
     semver "^7.7.0"
     socket.io-client "^4.8.3"
@@ -11436,12 +11436,12 @@ zwitch@^2.0.4:
     acorn "^8.18.0"
     ajv "^8.20.0"
 
-"@shiqianjiang/ceru-plugin-issuer@3.0.2":
-  version "3.0.2"
-  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-issuer/-/ceru-plugin-issuer-3.0.2.tgz#d3da3aae9b026c248401cada99f6b57e08ebdf22"
-  integrity sha512-NRWVoJuY4QGJDa51HfnVIskrqEMdM/BzKhRev9Zanm+iehdP4LYmxlrRpna4Bvz/ivIp7JpP+Tqz7dUsbo2tbQ==
+"@shiqianjiang/ceru-plugin-issuer@3.0.3":
+  version "3.0.3"
+  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-issuer/-/ceru-plugin-issuer-3.0.3.tgz#a1d4432f829818e71c23166de1745097bff397f1"
+  integrity sha512-iZYnVdNU8V3oARV9S3TAKrBhi1lUyVMqCIxQrnWgBas1HqNGaw3b6HfA2U/AcnKf5B/J73T1csJVicCaP22gpQ==
   dependencies:
-    "@shiqianjiang/ceru-plugin-sdk" "3.0.2"
+    "@shiqianjiang/ceru-plugin-sdk" "3.0.3"
     acorn "^8.18.0"
     ajv "^8.20.0"
     semver "^7.7.0"
@@ -11457,10 +11457,10 @@ zwitch@^2.0.4:
     fflate "^0.8.2"
     json5 "^2.2.3"
 
-"@shiqianjiang/ceru-plugin-sdk@3.0.2":
-  version "3.0.2"
-  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-sdk/-/ceru-plugin-sdk-3.0.2.tgz#ce85ebc5a419fbba4e603ac9776918c0c36b14a5"
-  integrity sha512-1Kja3ydwa2Mpt/ROP9vU9cl5BhTAwOZFUdL6nirid73CiXDOOAt/e7o0C4JVqxhZLZ0mSESaavQpbiujbcyVAQ==
+"@shiqianjiang/ceru-plugin-sdk@3.0.3":
+  version "3.0.3"
+  resolved "https://registry.npmjs.org/@shiqianjiang/ceru-plugin-sdk/-/ceru-plugin-sdk-3.0.3.tgz#fe8a2065dfc6127c0e85a03581b9902fb253a156"
+  integrity sha512-mq3GTmA0ueXZ/e6K4AI8zsSe+G04h6rScAWDXOED+kXV2WzH2jzMpW+acnWc84qPQKk6Wvw4AGwvbGoux3hIRA==
   dependencies:
     "@types/lodash" "^4.17.25"
     buffer "^6.0.3"

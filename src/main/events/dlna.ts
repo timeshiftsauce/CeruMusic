@@ -2,136 +2,39 @@ import { Client } from 'node-ssdp'
 import MediaRendererClient from 'upnp-mediarenderer-client'
 import { ipcMain } from 'electron'
 import axios from 'axios'
-import * as http from 'http'
-import * as https from 'https'
-import * as fs from 'fs'
-import { networkInterfaces } from 'os'
-import { fileURLToPath } from 'url'
-import { pluginMedia, isPluginMediaUrl } from '../services/plugin/media/mediaProtocol'
+import { createDlnaMedia } from '../services/dlnaMedia'
 
 let ssdpClient: Client | null = null
-const devices: Record<string, any> = {}
+let devices: Record<string, any> = {}
 let currentClient: any = null
-let localServer: http.Server | null = null
-let localServerPort = 0
-let currentLocalFile = ''
-let currentProxyUrl = ''
-let currentMediaUrl = ''
-
-function getLocalIp() {
-  const interfaces = networkInterfaces()
-  for (const name of Object.keys(interfaces)) {
-    for (const iface of interfaces[name]!) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        return iface.address
-      }
+function invokeRenderer<T = void>(call: (done: (error?: Error | null, value?: T) => void) => void) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('DLNA 设备响应超时')), 6000)
+    const done = (error?: Error | null, value?: T) => {
+      clearTimeout(timer)
+      if (error) reject(error)
+      else resolve(value as T)
     }
-  }
-  return '127.0.0.1'
-}
-
-function startLocalServer() {
-  if (localServer) return
-
-  localServer = http.createServer((req, res) => {
-    if (req.url?.startsWith('/media/')) {
-      if (!currentMediaUrl || req.url !== '/media/' + new URL(currentMediaUrl).hostname) {
-        res.writeHead(404)
-        res.end()
-      } else void pluginMedia.serve(currentMediaUrl, req, res)
-      return
-    }
-    // If it's a proxy request for a localhost URL
-    if (currentProxyUrl) {
-      const client = currentProxyUrl.startsWith('https') ? https : http
-
-      const proxyHeaders = { ...req.headers }
-      delete proxyHeaders.host // Let the client set the correct Host header
-
-      const options = {
-        method: req.method,
-        headers: proxyHeaders
-      }
-
-      const proxyReq = client.request(currentProxyUrl, options, (proxyRes) => {
-        res.writeHead(proxyRes.statusCode || 200, proxyRes.headers)
-        proxyRes.pipe(res)
-      })
-
-      proxyReq.on('error', (err) => {
-        console.error('DLNA Proxy Error:', err)
-        if (!res.headersSent) {
-          res.writeHead(500)
-          res.end('Proxy Error')
-        }
-      })
-
-      req.pipe(proxyReq)
-      return
-    }
-
-    // Otherwise serve local file
-    if (!currentLocalFile || !fs.existsSync(currentLocalFile)) {
-      res.writeHead(404)
-      res.end('Not found')
-      return
-    }
-
-    const stat = fs.statSync(currentLocalFile)
-    const total = stat.size
-
-    if (req.method === 'HEAD') {
-      res.writeHead(200, {
-        'Content-Length': total,
-        'Content-Type': 'audio/mpeg',
-        'Accept-Ranges': 'bytes'
-      })
-      res.end()
-      return
-    }
-
-    if (req.headers.range) {
-      const range = req.headers.range
-      const parts = range.replace(/bytes=/, '').split('-')
-      const partialstart = parts[0]
-      const partialend = parts[1]
-
-      const start = parseInt(partialstart, 10)
-      const end = partialend ? parseInt(partialend, 10) : total - 1
-      const chunksize = end - start + 1
-      const file = fs.createReadStream(currentLocalFile, { start, end })
-
-      res.writeHead(206, {
-        'Content-Range': 'bytes ' + start + '-' + end + '/' + total,
-        'Accept-Ranges': 'bytes',
-        'Content-Length': chunksize,
-        'Content-Type': 'audio/mpeg'
-      })
-      file.pipe(res)
-    } else {
-      res.writeHead(200, {
-        'Content-Length': total,
-        'Content-Type': 'audio/mpeg'
-      })
-      fs.createReadStream(currentLocalFile).pipe(res)
+    try {
+      call(done)
+    } catch (error) {
+      done(error as Error)
     }
   })
-
-  localServer.listen(0, '0.0.0.0', () => {
-    localServerPort = (localServer?.address() as any).port
-  })
 }
+
+let media: Awaited<ReturnType<typeof createDlnaMedia>> | undefined
 
 export function initDlnaService() {
-  startLocalServer()
-
   ipcMain.handle('dlna:startSearch', () => {
     if (ssdpClient) {
       ssdpClient.stop()
       ssdpClient = null
     }
 
-    ssdpClient = new Client()
+    devices = {}
+    const scan = new Client()
+    ssdpClient = scan
 
     ssdpClient.on('response', async (headers: any, statusCode: number, rinfo: any) => {
       if (statusCode === 200) {
@@ -139,11 +42,12 @@ export function initDlnaService() {
         if (!usn || devices[usn]) return
 
         const location = headers.LOCATION
-        if (!location) return
+        if (!location || ssdpClient !== scan) return
 
         let name = headers.SERVER || rinfo.address
         try {
-          const res = await axios.get(location)
+          devices[usn] = { usn, location, address: rinfo.address, name }
+          const res = await axios.get(location, { timeout: 1800 })
           const match = res.data.match(/<friendlyName>(.*?)<\/friendlyName>/)
           if (match && match[1]) {
             name = match[1]
@@ -152,6 +56,7 @@ export function initDlnaService() {
           console.error('Failed to get friendly name for DLNA device', location)
         }
 
+        if (ssdpClient !== scan) return
         devices[usn] = {
           usn,
           location,
@@ -178,102 +83,87 @@ export function initDlnaService() {
   })
 
   ipcMain.handle('dlna:play', async (_, { url, location }) => {
-    return new Promise((resolve) => {
-      if (currentClient) {
-        currentClient.stop()
+    if (currentClient && currentClient.url !== location) {
+      const previous = currentClient
+      await invokeRenderer((done) => previous.stop(done))
+    }
+    const client =
+      currentClient?.url === location ? currentClient : new MediaRendererClient(location)
+    currentClient = client
+    media?.close()
+    media = undefined
+    const stream = await createDlnaMedia(url, location)
+    media = stream
+    try {
+      await invokeRenderer((done) =>
+        client.load(
+          stream.url,
+          {
+            autoplay: false,
+            contentType: stream.contentType,
+            dlnaFeatures: stream.features,
+            metadata: { type: 'audio' }
+          },
+          done
+        )
+      )
+    } catch (error) {
+      stream.close()
+      if (media === stream) media = undefined
+      throw error
+    }
+    return true
+  })
+
+  for (const [command, action] of [
+    ['pause', 'pause'],
+    ['resume', 'play']
+  ]) {
+    ipcMain.handle('dlna:' + command, async (_, location: string) => {
+      if (!currentClient || currentClient.url !== location) throw Error('投屏设备已变化')
+      await invokeRenderer((done) => currentClient[action](done))
+      return true
+    })
+  }
+
+  ipcMain.handle('dlna:stop', async (_, location: string) => {
+    const client = currentClient
+    if (!client) return true
+    if (client.url !== location) return false
+    try {
+      await invokeRenderer((done) => client.stop(done))
+    } finally {
+      if (client === currentClient) {
+        currentClient = null
+        media?.close()
+        media = undefined
       }
-
-      currentClient = new MediaRendererClient(location)
-
-      let playUrl = url
-      currentProxyUrl = ''
-      currentLocalFile = ''
-      currentMediaUrl = ''
-
-      if (isPluginMediaUrl(url)) {
-        if (!pluginMedia.has(url)) {
-          resolve(false)
-          return
-        }
-        currentMediaUrl = url
-        playUrl = `http://${getLocalIp()}:${localServerPort}/media/${new URL(url).hostname}`
-      } else if (url.startsWith('file://')) {
-        try {
-          currentLocalFile = fileURLToPath(url)
-        } catch (e) {
-          currentLocalFile = decodeURIComponent(url.replace(/^file:\/{2,3}/, ''))
-        }
-        playUrl = `http://${getLocalIp()}:${localServerPort}/audio.mp3`
-      } else if (!url.startsWith('http')) {
-        currentLocalFile = url
-        playUrl = `http://${getLocalIp()}:${localServerPort}/audio.mp3`
-      } else if (url.includes('127.0.0.1') || url.includes('localhost')) {
-        currentProxyUrl = url
-        playUrl = `http://${getLocalIp()}:${localServerPort}/audio.mp3`
-      }
-
-      const options = {
-        autoplay: true,
-        contentType: currentMediaUrl
-          ? (pluginMedia.contentType(currentMediaUrl) ?? 'audio/mpeg')
-          : 'audio/mpeg'
-      }
-
-      currentClient.load(playUrl, options, (err: any) => {
-        if (err) {
-          console.error('DLNA load error', err)
-          // Some TVs respond with error but still play successfully. We resolve anyway.
-          resolve(true)
-        } else {
-          resolve(true)
-        }
-      })
-    })
+    }
+    return true
   })
 
-  ipcMain.handle('dlna:pause', async () => {
-    return new Promise((resolve, reject) => {
-      if (!currentClient) return resolve(false)
-      currentClient.pause((err: any) => {
-        if (err) reject(err)
-        else resolve(true)
-      })
-    })
-  })
-
-  ipcMain.handle('dlna:resume', async () => {
-    return new Promise((resolve, reject) => {
-      if (!currentClient) return resolve(false)
-      currentClient.play((err: any) => {
-        if (err) reject(err)
-        else resolve(true)
-      })
-    })
-  })
-
-  ipcMain.handle('dlna:stop', async () => {
-    return new Promise((resolve, reject) => {
-      if (!currentClient) return resolve(false)
-      currentClient.stop((err: any) => {
-        if (err) reject(err)
-        else resolve(true)
-      })
-    })
-  })
-
-  ipcMain.handle('dlna:seek', async (_, seconds: number) => {
-    return new Promise((resolve) => {
-      if (!currentClient) return resolve(false)
-      currentClient.seek(seconds, (err: any) => {
-        if (err) {
-          console.error('DLNA seek error', err)
-          // Some TVs don't support seek or throw error but still seek, resolve true anyway
-          resolve(true)
-        } else {
-          resolve(true)
-        }
-      })
-    })
+  ipcMain.handle('dlna:seek', async (_, seconds: number, location: string) => {
+    if (!currentClient || currentClient.url !== location) throw Error('投屏设备已变化')
+    if (!Number.isFinite(seconds) || seconds < 0) throw Error('无效的投屏进度')
+    const client = currentClient
+    const time = Math.floor(seconds)
+    try {
+      await invokeRenderer((done) => client.seek(time, done))
+    } catch (error) {
+      if ((error as { errorCode?: string }).errorCode !== '710') throw error
+      const target = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60]
+        .map((value) => String(value).padStart(2, '0'))
+        .join(':')
+      await invokeRenderer((done) =>
+        client.callAction(
+          'AVTransport',
+          'Seek',
+          { InstanceID: client.instanceId, Unit: 'ABS_TIME', Target: target },
+          done
+        )
+      )
+    }
+    return true
   })
 
   ipcMain.handle('dlna:getVolume', async () => {
@@ -286,9 +176,10 @@ export function initDlnaService() {
     })
   })
 
-  ipcMain.handle('dlna:setVolume', async (_, volume: number) => {
+  ipcMain.handle('dlna:setVolume', async (_, volume: number, location: string) => {
     return new Promise((resolve, reject) => {
       if (!currentClient) return resolve(false)
+      if (currentClient.url !== location) return resolve(false)
       currentClient.setVolume(volume, (err: any) => {
         if (err) reject(err)
         else resolve(true)
@@ -296,13 +187,18 @@ export function initDlnaService() {
     })
   })
 
-  ipcMain.handle('dlna:getPosition', async () => {
-    return new Promise((resolve, reject) => {
-      if (!currentClient) return resolve(0)
-      currentClient.getPosition((err: any, position: number) => {
-        if (err) reject(err)
-        else resolve(position)
-      })
-    })
+  ipcMain.handle('dlna:getPosition', async (_, location: string) => {
+    const client = currentClient
+    if (!client || client.url !== location) return null
+    const result = await invokeRenderer<{ RelTime: string; AbsTime: string }>((done) =>
+      client.callAction('AVTransport', 'GetPositionInfo', { InstanceID: client.instanceId }, done)
+    )
+    // Seek uses REL_TIME. Some receivers always report 00:00:00 for AbsTime.
+    for (const value of [result.RelTime, result.AbsTime]) {
+      if (!/^\d+:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) continue
+      const [h, m, s] = value.split(':').map(Number)
+      return h * 3600 + m * 60 + s
+    }
+    return null
   })
 }

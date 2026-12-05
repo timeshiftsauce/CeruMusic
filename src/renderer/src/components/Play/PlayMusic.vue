@@ -112,99 +112,6 @@ const currentTrack = computed<MusicItem | undefined>(() =>
 )
 const trackCapabilities = computed(() => trackMenuCapabilities(currentTrack.value))
 
-const {} = controlAudio
-
-watch(
-  () => dlnaStore.currentDevice,
-  (device) => {
-    if (Audio.value.audio) {
-      Audio.value.audio.muted = !!device
-    }
-  },
-  { immediate: true }
-)
-
-let dlnaSyncInterval: any = null
-
-watch(
-  () => dlnaStore.currentDevice,
-  (device) => {
-    if (device) {
-      if (!dlnaSyncInterval) {
-        dlnaSyncInterval = setInterval(async () => {
-          if (Audio.value.isPlay) {
-            const position = await dlnaStore.getPosition()
-            if (position && typeof position === 'number') {
-              // Only sync if the difference is more than 2 seconds to avoid jitter
-              if (Math.abs(Audio.value.currentTime - position) > 2) {
-                if (Audio.value.audio) {
-                  Audio.value.audio.currentTime = position
-                }
-              }
-            }
-          }
-        }, 1000)
-      }
-    } else {
-      if (dlnaSyncInterval) {
-        clearInterval(dlnaSyncInterval)
-        dlnaSyncInterval = null
-      }
-    }
-  }
-)
-
-watch(
-  () => Audio.value.audio,
-  (newAudio) => {
-    if (newAudio && dlnaStore.currentDevice) {
-      newAudio.muted = true
-    }
-  }
-)
-
-watch(
-  () => Audio.value.url,
-  (newUrl) => {
-    if (dlnaStore.currentDevice && newUrl) {
-      if (Audio.value.audio) {
-        Audio.value.audio.pause() // Pause locally while TV loads
-      }
-      dlnaStore.play(newUrl, songInfo.value.name || 'CeruMusic').then(() => {
-        // After loading on TV, sync and play
-        setTimeout(async () => {
-          if (Audio.value.audio) {
-            const pos = await dlnaStore.getPosition()
-            if (pos && typeof pos === 'number') {
-              Audio.value.audio.currentTime = pos
-            }
-            Audio.value.audio.play().catch(() => {})
-          }
-        }, 1500)
-      })
-    }
-  }
-)
-
-watch(
-  () => Audio.value.isPlay,
-  (isPlay) => {
-    if (dlnaStore.currentDevice) {
-      if (isPlay) dlnaStore.resume()
-      else dlnaStore.pause()
-    }
-  }
-)
-
-watch(
-  () => Audio.value.volume,
-  (newVol) => {
-    if (dlnaStore.currentDevice) {
-      dlnaStore.setVolume(newVol)
-    }
-  }
-)
-
 // 当前歌曲是否已在“我的喜欢”
 const likeState = ref(false)
 const isLiked = computed(() => likeState.value)
@@ -1452,16 +1359,18 @@ const handleProgressMouseLeave = () => {
   isCursorOverProgress.value = false
 }
 
+const showSeekError = (error: Error) => MessagePlugin.warning('无法跳转播放位置：' + error.message)
+
 // 进度条拖动处理
 const handleProgressKey = (event: KeyboardEvent) => {
   const duration = Audio.value.duration
-  if (!duration || dlnaStore.currentDevice) return
+  if (!Number.isFinite(duration) || !duration) return
   const current = Audio.value.currentTime
   const target = ({ ArrowLeft: current - 5, ArrowRight: current + 5, Home: 0, End: duration } as Record<string, number>)[event.key]
   if (typeof target !== 'number') return
   event.preventDefault()
   event.stopPropagation()
-  void seekTo(Math.max(0, Math.min(duration, target))).catch(console.warn)
+  void seekTo(Math.max(0, Math.min(duration, target))).catch(showSeekError)
 }
 
 const handleProgressDragMove = (event: MouseEvent) => {
@@ -1489,7 +1398,7 @@ const handleProgressDragEnd = (event: MouseEvent) => {
   const offsetX = Math.max(0, Math.min(event.clientX - rect.left, rect.width))
   const percentage = (offsetX / rect.width) * 100
   const newTime = (percentage / 100) * Audio.value.duration
-  if (!dlnaStore.currentDevice) void seekTo(newTime).catch(console.warn)
+  void seekTo(newTime).catch(showSeekError)
 
   isDraggingProgress.value = false
   window.removeEventListener('mousemove', handleProgressDragMove)
@@ -1497,10 +1406,7 @@ const handleProgressDragEnd = (event: MouseEvent) => {
 }
 
 const handleProgressDragStart = (event: MouseEvent) => {
-  if (dlnaStore.currentDevice) {
-    MessagePlugin.warning('投屏模式下不支持拖拽进度')
-    return
-  }
+  if (!Number.isFinite(Audio.value.duration) || !Audio.value.duration) return
   event.preventDefault()
   document.querySelector('.progress-handle')?.classList.add('dragging')
 
@@ -1609,7 +1515,7 @@ watch(showFullPlay, (val) => {
         aria-valuemin="0"
         :aria-valuemax="Math.round(Audio.duration || 0)"
         :aria-valuenow="Math.round(Audio.currentTime || 0)"
-        :aria-disabled="!!dlnaStore.currentDevice"
+        :aria-disabled="!Audio.duration"
         tabindex="0"
         @keydown="handleProgressKey"
         @click.stop

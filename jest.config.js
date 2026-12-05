@@ -26,6 +26,6 @@ module.exports = {
   },
   testMatch: ['**/__tests__/**/*.+(ts|tsx|js)', '**/?(*.)+(spec|test).+(ts|tsx|js)'],
   roots: ['<rootDir>/src'],
-  transformIgnorePatterns: ['/node_modules/(?!@shiqianjiang/ceru-plugin-sdk/)'],
+  transformIgnorePatterns: ['/node_modules/(?!@shiqianjiang/ceru-plugin-(?:sdk|core)/)'],
   testPathIgnorePatterns: ['/node_modules/', '/dist/']
 }

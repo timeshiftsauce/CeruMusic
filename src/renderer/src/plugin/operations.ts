@@ -265,14 +265,14 @@ export async function runPlaylistTracks(name:'playlist.addTracks'|'playlist.remo
     }
   } finally { pending.delete(id) }
 }
-export function runAdjustment<Name extends Adjustment>(name: Name, input: OperationInputs[Name], apply: (value: OperationInputs[Name]) => void, from?: string, system = false) {
+export async function runAdjustment<Name extends Adjustment>(name: Name, input: OperationInputs[Name], apply: (value: OperationInputs[Name]) => unknown, from?: string, system = false) {
   const sequence = ++adjustmentSequence[name]
   if (!names.has(name)) {
-    apply(input)
-    return Promise.resolve()
+    await apply(input)
+    return
   }
   return dispatch(name, input, from, async value => {
-    if (sequence === adjustmentSequence[name]) apply(value)
+    if (sequence === adjustmentSequence[name]) await apply(value)
   }, system)
 }
 export function runTransport(name: 'player.pause' | 'player.resume' | 'player.previous', local: () => Promise<void>, from?: string, system = false) {

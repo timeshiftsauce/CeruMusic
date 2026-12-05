@@ -96,3 +96,14 @@ await ctx.app.call('playlist.delete', {
 | 读取设置、设备或其他可选能力 | `settings.get`、`devices.list`、`ai.generate` | 先查当前宿主可用性，再查方法权限。设备为空与服务不可用应有分别可辨认的提示 |
 
 查参数类型、必填位置和返回值时，用[方法索引](./methods)搜索上表的方法名。遇到授权错误时记录方法、权限键和状态即可；私密内容应一直保留在该次交互的业务链路内。
+
+## DLNA 投屏设备
+
+使用声明了 `devices.control` 的权限键。先通过 `(await ctx.capabilities.get('devices')).methods` 确认当前桌面支持对应方法。
+
+- `ctx.devices.list(call)` 读取缓存的 DLNA 设备与本机音频输出。支持新接口的宿主会用 `selected` 标出当前设备。
+- `await ctx.devices.refreshDlna(call)` 主动扫描局域网，等待本轮扫描结束并返回 DLNA 列表。正在投屏的设备即使暂时没有广播也会保留。
+- `await ctx.devices.select(device.id, call)` 将当前曲目和播放进度交给所选设备。
+- `await ctx.devices.disconnectDlna(device.id, call)` 停止指定设备上的当前投屏，恢复本机输出。设备已切换时返回 `false`。设备拒绝指令时调用会报错。
+
+投屏时，音箱或电视从澜音电脑的临时 HTTP 地址读取原始音频。桌面处理音源请求头、本地文件和插件媒体流，支持字节范围请求。每次换歌都会生成新地址，停止投屏后地址失效。音频编码保持原样，接收器需要支持对应格式和 UPnP 跳播指令。

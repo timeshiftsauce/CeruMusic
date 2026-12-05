@@ -124,12 +124,14 @@ export function getPluginDevices() {
       id: 'local:' + device.deviceId,
       name: device.label,
       kind: 'local' as const,
+      selected: !dlna.currentDevice && local.currentDeviceId === device.deviceId,
       available: true
     })),
     ...dlna.devices.map((device: any) => ({
       id: 'dlna:' + (device.location || device.id),
       name: device.name || device.friendlyName || 'DLNA',
       kind: 'dlna' as const,
+      selected: dlna.currentDevice?.location === device.location,
       available: true
     }))
   ]
@@ -329,12 +331,21 @@ export async function handlePluginHostService(method: string, args: any[],from?:
       return getPluginDevices()
     }
     const id = String(args[0])
-    if (id.startsWith('local:')) await local.setDevice(id.slice(6))
+    if (method.endsWith('.refreshDlna')) {
+      await dlna.startSearch()
+      return getPluginDevices().filter(device => device.kind === 'dlna')
+    }
+    if (method.endsWith('.disconnectDlna')) return id.startsWith('dlna:') && dlna.disconnect(id.slice(5))
+    if (!method.endsWith('.select')) throw Error('未知的设备操作')
+    if (id.startsWith('local:')) {
+      if (dlna.currentDevice) await dlna.disconnect(dlna.currentDevice.location)
+      await local.setDevice(id.slice(6))
+    }
     else if (id.startsWith('dlna:')) {
       const target = id.slice(5)
       const device = dlna.devices.find((item: any) => (item.location || item.id) === target)
       if (!device) throw new Error('音频设备不可用')
-      dlna.currentDevice = device
+      await dlna.select(device)
     } else throw new Error('音频设备不存在')
     return null
   }
