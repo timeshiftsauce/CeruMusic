@@ -621,6 +621,7 @@ const beginCrossfade = async () => {
   try {
     localUserStore.userInfo.lastPlaySongId = nextSong.songmid as any
     localUserStore.userInfo.lastPlaySongKey = songKey(nextSong)
+    if (localUserStore.nextQueuedSong) localUserStore.consumeQueuedSong(nextSong)
   } catch {}
   try {
     if (pending.ready) globalPlayStatus.commitPrepared(pending.ready)

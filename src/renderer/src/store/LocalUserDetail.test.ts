@@ -20,3 +20,21 @@ test('source preferences outlive the page that initialized the store', () => {
   store.userInfo.selectSources = 'local'
   expect(save).not.toHaveBeenCalled()
 })
+
+test('play-next moves existing tracks, preserves selection order and never replaces the playing track', () => {
+  setActivePinia(createPinia())
+  const store = LocalUserDetailStore()
+  const song = (id: string) => ({ songmid: id, source: 'local', name: id } as any)
+  const [a, b, c, d] = ['a','b','c','d'].map(song)
+  store.replaceSongList([a, b, c])
+  store.userInfo.lastPlaySongId = 'b'
+  expect(store.queueNext([c, a, b, c, d])).toBe(3)
+  expect(store.list.map(track => track.songmid)).toEqual(['b', 'c', 'a', 'd'])
+  expect(store.nextQueuedSong?.songmid).toBe('c')
+  store.consumeQueuedSong(c)
+  expect(store.nextQueuedSong?.songmid).toBe('a')
+  store.removeSong('a')
+  expect(store.nextQueuedSong?.songmid).toBe('d')
+  store.replaceSongList([a])
+  expect(store.nextQueuedSong).toBeUndefined()
+})

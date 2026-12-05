@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScrollingText from './ScrollingText.vue'
 import PlaybackTraceDialog from './PlaybackTraceDialog.vue'
 
 import type { DropdownMenuProps, DropdownOption } from 'naive-ui'
@@ -1663,8 +1664,8 @@ watch(showFullPlay, (val) => {
         </div>
 
         <div class="song-info">
-          <div class="song-name">{{ songInfo.name }}</div>
-          <div class="artist-name">{{ songInfo.singer }}</div>
+          <ScrollingText class="song-name" :text="songInfo.name" :title="songInfo.name" active />
+          <ScrollingText class="artist-name" :text="songInfo.singer" :title="songInfo.singer" active />
         </div>
 
         <div class="left-actions">
@@ -2342,6 +2343,7 @@ watch(showFullPlay, (val) => {
 
 /* 左侧操作按钮 */
 .left-actions {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 4px;

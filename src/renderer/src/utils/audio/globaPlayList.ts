@@ -215,6 +215,7 @@ const playSong = (song:SongList, options:PlayOptions = {}):Promise<void> => {
   const intent = ++playIntent
   return runPlay(song,localUserStore.list,options.pluginId,async selected => {
     if (intent!==playIntent) return
+    if (localUserStore.nextQueuedSong) localUserStore.consumeQueuedSong(selected)
     options.beforePlay?.(selected)
     if (!options.fromFailure) resetPlaybackFailures()
     await playSelectedSong(selected, options, intent)
@@ -712,6 +713,7 @@ const resolveNextSong = ({
  * - 列表为空返回 null
  */
 const atQueueEnd = () => {
+  if (localUserStore.nextQueuedSong) return false
   if (playMode.value === PlayMode.SINGLE || !list.value.length || cachedLtStore?.isInRoom) return false
   const current = pendingSongId ?? userInfo.value.lastPlaySongKey ?? songKey(restoredSong(list.value,userInfo.value,useGlobalPlayStatusStore().player.songInfo as SongList))
   const tail = playMode.value === PlayMode.RANDOM ? shuffleOrder.value.at(-1) : songKey(list.value[list.value.length-1])
@@ -719,6 +721,7 @@ const atQueueEnd = () => {
 }
 
 const getNextSong = (): SongList | null => {
+  if (localUserStore.nextQueuedSong) return localUserStore.nextQueuedSong
   if (interceptsQueueEnd() && atQueueEnd()) return null
   if (
     playMode.value === PlayMode.RANDOM &&
@@ -732,6 +735,7 @@ const getNextSong = (): SongList | null => {
 }
 
 const resolvePlaybackAdvance = (respectSingleMode: boolean, fromSongKey?: string) => {
+  if (localUserStore.nextQueuedSong) return localUserStore.nextQueuedSong
   if (playMode.value !== PlayMode.RANDOM || (!interceptsShuffle() && !pendingShuffle))
     return resolveNextSong({respectSingleMode, rebuildShuffleOnWrap:true, fromSongKey})
   return resolveHookedShuffleAdvance(respectSingleMode, fromSongKey)
@@ -840,8 +844,9 @@ const playNextAutoNow = async (selected?: SongList) => {
   }
   if (list.value.length === 0) return
   try {
-    if (selected) {
-      await playSong(selected)
+    const next = selected ?? localUserStore.nextQueuedSong
+    if (next) {
+      await playSong(next)
       return
     }
     if (playMode.value === PlayMode.SINGLE && userInfo.value.lastPlaySongId) {

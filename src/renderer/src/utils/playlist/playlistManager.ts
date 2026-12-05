@@ -8,6 +8,7 @@ import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { useSettingsStore } from '@renderer/store/Settings'
 import { calculateBestQuality } from '@common/utils/quality'
 import { pluginQualityOrder } from '@renderer/utils/pluginQuality'
+import { isLtInRoom } from '@renderer/utils/listenTogether/state'
 import { runQueue } from '@renderer/plugin/operations'
 
 /**
@@ -274,6 +275,27 @@ export async function addToPlaylistEnd(song: SongList, localUserStore: any) {
     for (const selected of ordered) await addSelectedToPlaylist(selected,localUserStore,position)
   })
 }
+export async function queueSongsNext(songs: SongList[]) {
+  const store = LocalUserDetailStore()
+  await runQueue(songs, 'next', store.list, undefined, async (selected, position) => {
+    if (isLtInRoom()) {
+      await MessagePlugin.info('一起听房间中请使用点歌或添加到播放列表')
+      return
+    }
+    if (position === 'end') {
+      for (const song of selected) store.addSong(song)
+      await MessagePlugin.success('已添加到播放列表')
+      return
+    }
+    const count = store.queueNext(selected)
+    if (count) {
+      await MessagePlugin.success(count === 1 ? '已设为下一首播放' : `已安排 ${count} 首歌曲接下来播放`)
+    } else if (selected.length) {
+      await MessagePlugin.info('这首歌已是当前曲目')
+    }
+  })
+}
+
 async function addSelectedToPlaylist(song: SongList, localUserStore: any, position:'next'|'end') {
   /* 一起听 member:走点歌审核,不修改本地 list */
   if (await tryRequestSongAsMember(song)) return

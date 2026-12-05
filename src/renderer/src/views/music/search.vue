@@ -4,6 +4,7 @@ import { ref, computed, watch, toRaw } from 'vue'
 import { searchValue } from '@renderer/store/search'
 import { interceptsSearchResults, resolveSearchQuery } from '@renderer/plugin/operations'
 import { rewriteSearchResults } from '@renderer/plugin/searchResults'
+import { changePlaylistTracks } from '@renderer/services/playlistTrackChanges'
 import { downloadSingleSong } from '@renderer/utils/audio/download'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { MessagePlugin } from '@renderer/plugin/notifications'
@@ -68,6 +69,8 @@ const pageSize = 50
 const totalItems = ref(0)
 const currentSong = ref<MusicItem | null>(null)
 const isPlaying = ref(false)
+const playBatch = (songs: MusicItem[]) => (window as any).musicEmitter?.emit('replacePlaylist', songs.map(toRaw))
+const multiSelect = ref(false)
 const activeTab = ref<'songs' | 'playlists'>('songs')
 const songListRef = ref<InstanceType<typeof SongVirtualList> | null>(null)
 const playlistScrollRef = ref<HTMLElement | null>(null)
@@ -281,6 +284,7 @@ const onPlaylistScroll = () => {
 
 const unescape = (str: string) => str.replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(dec))
 watch([() => route.name, () => search.submission, userSource], async (_, __, onCleanup) => {
+  multiSelect.value = false
   const current = ++generation
   onCleanup(() => { generation++ })
   if (route.name !== 'search') return
@@ -354,6 +358,12 @@ watch([currentPage, playlistPage, activeTab], () => {
             @play="handlePlay"
             @pause="handlePause"
             @download="handleDownload"
+            :multi-select="multiSelect"
+            @enter-multi-select="multiSelect = true"
+            @exit-multi-select="multiSelect = false"
+            @play-batch="playBatch"
+            @download-batch="(songs) => songs.forEach(handleDownload)"
+            @add-to-song-list-batch="(songs, playlist) => changePlaylistTracks('playlist.addTracks', playlist, songs, !!playlist.meta?.isCloudOnly)"
             @add-to-playlist="handleAddToPlaylist"
             @scroll="handleScroll"
           />

@@ -1873,6 +1873,7 @@ const filteredMoreActions = computed(() =>
           :enable-sort="isLocalPlaylist"
           :playlist-id="playlistInfo.id"
           :multi-select="multiSelect"
+          @enter-multi-select="multiSelect = true"
           @play="handlePlay"
           @pause="handlePause"
           @download="handleDownload"

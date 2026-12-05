@@ -107,6 +107,8 @@
             </div>
             <t-button
               class="square-btn"
+              aria-label="播放所选歌曲"
+              title="播放所选歌曲"
               theme="primary"
               size="small"
               :disabled="selectedCount === 0"
@@ -115,6 +117,15 @@
               <template #icon>
                 <span class="iconfont icon-bofang"></span>
               </template>
+            </t-button>
+            <t-button
+              class="action-btn"
+              theme="default"
+              size="small"
+              :disabled="selectedCount === 0"
+              @click="queueSongsNext(selectedSongs)"
+            >
+              下一首播放
             </t-button>
             <t-button
               v-if="enableDownload"
@@ -318,6 +329,7 @@
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { songKey } from '@common/musicItem'
+import { queueSongsNext } from '@renderer/utils/playlist/playlistManager'
 import { runTrackLike } from '@renderer/plugin/operations'
 import { favoriteChanged,applyTrackFavorite } from '@renderer/services/trackFavorites'
 import { getQualityDisplayName } from '@common/utils/quality'
@@ -325,6 +337,8 @@ import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import {
   DownloadIcon,
   PlayCircleIcon,
+  PlayCircleStrokeAddIcon,
+  CheckDoubleIcon,
   AddIcon,
   FolderIcon,
   DeleteIcon,
@@ -399,6 +413,7 @@ const emit = defineEmits([
   'removeFromLocalPlaylist',
   'removeBatch',
   'exitMultiSelect',
+  'enterMultiSelect',
   'addToSongListBatch',
   'extraMenuClick',
   'moveToPosition'
@@ -819,7 +834,7 @@ const isMultiSelect = computed(() => props.multiSelect)
 const selectedSet = ref<Set<string>>(new Set())
 const selectedSongs = computed(() => {
   const set = selectedSet.value
-  return props.songs.filter((s) => set.has(songKey(s)))
+  return sortedSongs.value.filter((s) => set.has(songKey(s)))
 })
 const selectedCount = computed(() => selectedSongs.value.length)
 const selectedNonLocalSongs = computed(() =>
@@ -893,6 +908,22 @@ const contextMenuItems = computed((): ContextMenuItem[] => {
         }
       }
     }),
+    createMenuItem('playNext', '下一首播放', {
+      icon: PlayCircleStrokeAddIcon,
+      onClick: () => {
+        const song = contextMenuSong.value
+        if (!song) return
+        const batch = isMultiSelect.value && selectedSet.value.has(songKey(song))
+        void queueSongsNext(batch ? selectedSongs.value : [song])
+      }
+    }),
+    ...(!isMultiSelect.value ? [createMenuItem('multiSelect', '多选', {
+      icon: CheckDoubleIcon,
+      onClick: () => {
+        if (contextMenuSong.value) selectedSet.value.add(songKey(contextMenuSong.value))
+        emit('enterMultiSelect')
+      }
+    })] : []),
     createMenuItem('trackLike', contextMenuSong.value && isLiked(contextMenuSong.value) ? '取消喜欢' : '加入我的喜欢', {
       icon: HeartIcon,
       onClick: () => { if (contextMenuSong.value) void onToggleLike(contextMenuSong.value) }
@@ -1177,8 +1208,11 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* padding: 0 10px; */
-  height: 48px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  height: auto;
+  min-height: 48px;
+  padding-block: 6px;
   box-sizing: border-box;
 }
 .multi-left,
@@ -1188,6 +1222,15 @@ defineExpose({
   align-items: center;
   gap: 10px;
 }
+.multi-left {
+  flex-wrap: wrap;
+}
+
+.multi-right {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
 .select-all {
   display: inline-flex;
   align-items: center;

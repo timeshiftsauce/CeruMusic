@@ -832,6 +832,7 @@ function handleAddBatchToSongList(batchSongs: MusicItem[], playlist: any) {
         :enable-sort="true"
         :enable-download="false"
         :multi-select="multiSelect"
+        @enter-multi-select="multiSelect = true"
         @play="(s: any) => handlePlay(s)"
         @add-to-playlist="(s: any) => addToPlaylistEnd(s)"
         @play-batch="(list: any[]) => replacePlaylist(list as any, false)"

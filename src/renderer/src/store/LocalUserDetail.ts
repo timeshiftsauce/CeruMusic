@@ -1,5 +1,5 @@
 import { getMusicStorage, setMusicStorage } from '@renderer/services/musicDataPersistence'
-import { normalizeMusicItem, sameSong, songKey, selectSong } from '@common/musicItem'
+import { normalizeMusicItem, sameSong, songKey, selectSong, restoredSong } from '@common/musicItem'
 import { defineStore } from 'pinia'
 import { computed, effectScope, ref, watch } from 'vue'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
@@ -138,17 +138,50 @@ export const LocalUserDetailStore = defineStore(
       return list.value
     }
 
+    const nextKeys = ref<string[]>([])
+    const nextQueuedSong = computed(() => {
+      if (!nextKeys.value.length) return undefined
+      const queued = new Map(list.value.map(song => [songKey(song), song]))
+      for (const key of nextKeys.value) {
+        const song = queued.get(key)
+        if (song) return song
+      }
+      return undefined
+    })
+
+    function queueNext(songs: SongList[]) {
+      const current = restoredSong(list.value, userInfo.value)
+      const moving = new Map<string, SongList>()
+      for (const item of songs) {
+        if (!sameSong(item, current)) moving.set(songKey(item), normalizeMusicItem(item))
+      }
+      if (!moving.size) return 0
+      const remaining = list.value.filter(item => !moving.has(songKey(item)))
+      const index = remaining.findIndex(item => sameSong(item, current))
+      list.value = remaining.slice(0, index + 1).concat(Array.from(moving.values()), remaining.slice(index + 1))
+      nextKeys.value = [...moving.keys(), ...nextKeys.value.filter(key => !moving.has(key))]
+      return moving.size
+    }
+
+    function consumeQueuedSong(song: SongList) {
+      if (!nextKeys.value.length) return
+      const key = songKey(song)
+      nextKeys.value = nextKeys.value.filter(value => value !== key)
+    }
+
     function removeSong(songId: number | string) {
       const selected = selectSong(list.value, songId)
       const index = selected ? list.value.indexOf(selected) : -1
       if (index !== -1) {
         const newList = [...list.value]
+        consumeQueuedSong(newList[index])
         newList.splice(index, 1)
         list.value = newList
       }
     }
 
     function clearList() {
+      nextKeys.value = []
       list.value = []
     }
     function replaceSongList(songs: SongList[]) {
@@ -162,6 +195,7 @@ export const LocalUserDetailStore = defineStore(
           deduped.push(song)
         }
       }
+      nextKeys.value = []
       list.value = deduped
       return list.value
     }
@@ -182,6 +216,9 @@ export const LocalUserDetailStore = defineStore(
       init,
       addSong,
       addSongToFirst,
+      queueNext,
+      nextQueuedSong,
+      consumeQueuedSong,
       removeSong,
       clearList,
       replaceSongList,
