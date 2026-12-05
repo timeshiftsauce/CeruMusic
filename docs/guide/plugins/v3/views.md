@@ -83,3 +83,9 @@ npm run dev
 ## 验证组件从哪里来
 
 在 `page-extension` 的 `src/Search.vue` 中找到 `useHostComponents()` 取出的 `EmptyState`，只改空态的标题。重新构建后打开搜索页，在未搜索、搜索无结果两种状态间切换。字体、间距和主题应由宿主组件绘制，模板传入的标题随状态改变。如果打开的是独立 Web 模板，需要使用它的 DOM 桥接；想复用宿主组件，检查清单的 `kind: "component"` 与构建器的组件入口。完整练习见[隔离 HTML](./web)与[封面皮肤](./skin)。
+
+## 页面、插槽与常驻视图（桌面 2.7.0）
+
+通过侧栏打开的 V3 插件页按插件 ID 和页面 ID 保留最近四个页面实例，再次进入时可继续使用原页面的输入和滚动位置。插件停用、页面被移除或缓存被淘汰时实例会释放。Web 页面使用会话独立的 `ceru-plugin://` 来源，可直接判断 `isSecureContext` 和使用浏览器 Web Crypto；业务配置仍应保存到父插件的 `ctx.storage`，再由动作读取。
+
+`ui.slots` 可在播放器操作区 `player.actions`、发现页标题区 `home.header` 和设置页 `settings.sections` 展示组件视图。确实需要随宿主常驻的组件可声明 `{ "id": "observer", "slot": "host.resident", "mode": "append", "view": "observer-view" }`。该视图隐藏且不接收用户输入，受已有的插槽容量和严格模式约束。每个实例应在卸载时解除订阅并停止计时器。

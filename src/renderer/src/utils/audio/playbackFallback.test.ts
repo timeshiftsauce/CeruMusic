@@ -346,3 +346,23 @@ it('tries a title-only query when the title and artist query has no matches', as
     '反方向的钟'
   ])
 })
+
+test('rejects a decoded 7.128-second response for a full song and records the reason', async () => {
+  resolveUrl.mockResolvedValue('https://example.invalid/audio')
+  settings = { enabled: false }
+  const fallback = createPlaybackFallback(song, () => true)
+  expect(await fallback.load(async () => 7.128)).toBeUndefined()
+  expect(fallback.resolutionError).toContain('音源仅返回 7.1 秒')
+})
+
+test.each([
+  [{ ...song, interval: '00:08' }, 7.128],
+  [{ ...song, interval: '' }, 7.128],
+  [{ ...song, isPreview: true }, 7.128],
+  [song, Infinity],
+  [song, 178.5],
+] as const)('accepts short tracks, explicit previews and streams of unknown length', async (item, duration) => {
+  resolveUrl.mockResolvedValue('https://example.invalid/audio')
+  const fallback = createPlaybackFallback(item, () => true)
+  expect(await fallback.load(async () => duration)).toBeDefined()
+})

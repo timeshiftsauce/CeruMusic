@@ -26,6 +26,7 @@ jest.mock('electron', () => ({
   },
   BrowserWindow: { getAllWindows: () => [] },
   webContents: { getAllWebContents: () => [] },
+  session: { defaultSession: { clearStorageData: async () => {} } },
   nativeTheme: {},
   powerMonitor: { getSystemIdleTime: () => 121 },
   shell: {},

@@ -6,6 +6,7 @@ import { app } from 'electron'
 import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { GuestStore } from '@shiqianjiang/ceru-plugin-core/guests'
+import { createRendererGuest } from './rendererGuest'
 import { SocketBroker } from '@shiqianjiang/ceru-plugin-core/sockets'
 import { requestNetwork } from '@shiqianjiang/ceru-plugin-core/network'
 import { PluginHttpServer } from '@shiqianjiang/ceru-plugin-core/server'
@@ -231,6 +232,7 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
     signal: hooks.signal
   })
   const worker: NodePluginSandbox = new NodePluginSandbox((method, data) => {
+    hooks.recordRpc?.(method, data)
     if (['guests.import', 'guests.select', 'guests.remove', 'guests.invoke'].includes(method)) {
       const capability = method === 'guests.invoke' ? 'guests.run' : 'guests.manage'
       const permission = descriptor.permissions.find((item) => item.name === capability)
@@ -312,7 +314,7 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
     start,
     load: (activate: Activate) =>
       PluginCore.load(code, { host: { activate: (_artifact, context) => activate(context) } }),
-    guests: (options: GuestOptions) => new GuestStore({ ...options, artifact }),
+    guests: (options: GuestOptions) => new GuestStore({ ...options, artifact, createRendererGuest }),
     updatePreview: (next: typeof artifact) => {
       const changed = changedRegionViews(viewArtifact, next)
       if (changed !== null) viewArtifact = next

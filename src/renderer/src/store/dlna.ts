@@ -139,7 +139,7 @@ export const useDlnaStore = defineStore('dlna', () => {
   // setUrl updates Audio.url synchronously. A quality change loads the receiver
   // explicitly so it can restore position and surface failures to the menu.
   let settingQualityUrl = false
-  async function replaceQualitySource(url: string, sameTrack: () => boolean) {
+  async function replaceQualitySource(url: string, sameTrack: () => boolean, validate?: (duration: number) => void) {
     const audio = Audio.audio
     if (!audio || !sameTrack()) return false
     const previous = Audio.url
@@ -152,7 +152,7 @@ export const useDlnaStore = defineStore('dlna', () => {
       currentDevice.value?.location === device &&
       sameTrack()
 
-    const install = async (source: string) => {
+    const install = async (source: string, checkDuration = false) => {
       const reload = Audio.url === source
       Audio.isPlay = false
       audio.pause()
@@ -171,6 +171,7 @@ export const useDlnaStore = defineStore('dlna', () => {
         if (audio.error) throw Error('音频加载失败')
         await waitForAudioReady(audio)
         if (!current(source)) return false
+        if (checkDuration) validate?.(audio.duration)
         const time = Number.isFinite(audio.duration) ? Math.min(position, audio.duration) : position
         audio.currentTime = time
         control.setCurrentTime(time)
@@ -186,7 +187,7 @@ export const useDlnaStore = defineStore('dlna', () => {
       return current(source)
     }
     try {
-      return await install(url)
+      return await install(url, true)
     } catch (error) {
       if (!current(url)) return false
       if (previous) {

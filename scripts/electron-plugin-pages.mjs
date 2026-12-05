@@ -12,6 +12,7 @@ export async function verifyPageMounts(page) {
     }))
   )
   pages.push({ id: 'context', title: '歌单上下文验收', view: 'context', mount: 'playlist-section' })
+  for (let i = 1; i <= 5; i++) pages.push({ id: 'web-' + i, title: '页面保活 ' + i, view: 'browser', mount: 'sidebar' })
   const manifest = {
     manifestVersion: 3,
     id: 'test.mount-visibility',
@@ -22,6 +23,7 @@ export async function verifyPageMounts(page) {
       logic: { module: 'logic.main' },
       views: [
         { id: 'panel', kind: 'native', module: 'render' },
+        { id: 'browser', kind: 'web', module: 'view.browser' },
         { id: 'context', kind: 'component', module: 'view.context' }
       ]
     },
@@ -40,7 +42,7 @@ export async function verifyPageMounts(page) {
     'exports.manifest = ' +
       JSON.stringify(manifest) +
       '; exports.activate = function(ctx){ctx.actions.register("render",()=>({type:"page",title:"挂载成功",sections:[]}))}' +
-      "; exports.modules = {'view.context': function(){ return function(bridge){ const value=bridge.props.playlist; bridge.root.host.dataset.rootMode=bridge.root.mode; bridge.root.host.dataset.playlistContext=JSON.stringify({props:bridge.props,frozen:Object.isFrozen(bridge.props)&&(!value || (Object.isFrozen(value)&&Object.isFrozen(value.ref)))}); bridge.root.textContent='歌单区块'; } }};"
+      "; exports.modules = {'view.browser': function(ctx){ctx.root.textContent='页面已加载'}, 'view.context': function(){ return function(bridge){ const value=bridge.props.playlist; bridge.root.host.dataset.rootMode=bridge.root.mode; bridge.root.host.dataset.playlistContext=JSON.stringify({props:bridge.props,frozen:Object.isFrozen(bridge.props)&&(!value || (Object.isFrozen(value)&&Object.isFrozen(value.ref)))}); bridge.root.textContent='歌单区块'; } }};"
   )
   const navigate = (hash) =>
     page.evaluate((path) => {
@@ -61,8 +63,8 @@ export async function verifyPageMounts(page) {
     await (await check(sidebar, 'sidebar')).click()
     await content(page.locator('.plugin-page'))
     await navigate('/plugin/' + id + '/member-sidebar')
-    await page.locator('.plugin-page [role=status]').filter({ hasText: '页面不可用' }).waitFor()
-    assert.equal(await page.locator('.plugin-page .native-heading').count(), 0)
+    await page.locator('#plugin-route-outlet [role=status]').filter({ hasText: '页面不可用' }).waitFor()
+    assert.equal(await page.locator('#plugin-route-outlet .native-heading').count(), 0)
     await navigate('/settings')
     await (await check(page.locator('.nav-group'), 'settings')).click()
     await content(page.locator('.section-container .plugin-page'))
@@ -117,6 +119,27 @@ export async function verifyPageMounts(page) {
       await navigate('/home/local')
       await page.evaluate((id) => window.ceruQa.songList.delete(id), playlistId)
     }
+    const openWeb = async (index) => {
+      await navigate('/plugin/' + id + '/web-' + index)
+      const wrapper = page.locator('#plugin-route-outlet [aria-label="页面保活 ' + index + '"] iframe')
+      await wrapper.waitFor()
+      const frame = await (await wrapper.elementHandle()).contentFrame()
+      await frame.getByText('页面已加载', { exact: true }).waitFor()
+      return frame
+    }
+    const first = await openWeb(1)
+    assert.match(first.url(), /^ceru-plugin:\/\//)
+    assert.deepEqual(await first.evaluate(() => {
+      document.body.dataset.testMarker = 'preserved'
+      return [isSecureContext, !!crypto.subtle, location.origin, typeof window.ceruQa]
+    }), [true, true, first.url().split('/').slice(0, 3).join('/'), 'undefined'])
+    await navigate('/home/local')
+    await page.locator('#plugin-route-outlet').waitFor({ state: 'detached' })
+    assert.equal(await (await openWeb(1)).evaluate(() => document.body.dataset.testMarker), 'preserved')
+    for (let i = 2; i <= 5; i++) await openWeb(i)
+    assert.equal(first.isDetached(), true)
+    assert.equal(await (await openWeb(1)).evaluate(() => document.body.dataset.testMarker), undefined)
+    console.log('Secure Web page preserved its live document across navigation and released the oldest of five pages')
     console.log(
       'Playlist detail mounted a component with frozen, allowlisted metadata from the actual local library'
     )

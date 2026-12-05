@@ -53,6 +53,7 @@ export interface PluginWebDrawerSession {
   title: string
   presentation: Omit<PluginDrawerSchema['presentation'], 'kind'> & { kind: 'drawer' | 'modal' }
   html: string
+  documentUrl?: string
   /** Verified self-contained ESM factory, loaded by the normal renderer only. */
   componentSource?: string
   init: JsonObject

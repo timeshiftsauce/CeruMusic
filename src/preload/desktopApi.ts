@@ -124,6 +124,7 @@ export const desktopApi = {
       ipcRenderer.invoke('plugin:playlist-import-menu', pluginId, menuId),
     guestImport: (pluginId: string, adapterId: string, url?: string) =>
       ipcRenderer.invoke('plugin:guest-import', pluginId, adapterId, url),
+    runtimeDiagnostics: (pluginId: string) => ipcRenderer.invoke('plugin:runtime-diagnostics', pluginId),
     guestList: (pluginId: string) => ipcRenderer.invoke('plugin:guest-list', pluginId),
     guestSelect: (pluginId: string, guestId: string | null) =>
       ipcRenderer.invoke('plugin:guest-select', pluginId, guestId),

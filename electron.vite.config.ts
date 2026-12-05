@@ -115,7 +115,10 @@ export default defineConfig(({ command }) => ({
     }
   },
   preload: {
-    build: { externalizeDeps: { exclude: ['@electron-toolkit/preload'] } },
+    build: {
+      externalizeDeps: { exclude: ['@electron-toolkit/preload'] },
+      rollupOptions: { input: { index: resolve('src/preload/index.ts'), guest: resolve('src/preload/guest.ts') } }
+    },
     resolve: {
       alias: {
         '@common': resolve('src/common')

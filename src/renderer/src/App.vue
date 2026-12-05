@@ -2,6 +2,7 @@
   <Provider v-if="!isAuxiliaryWindow">
     <GlobalBackground />
     <PluginHostBridge />
+    <div v-show="false" inert aria-hidden="true"><PluginSlot name="host.resident" /></div>
     <PluginDropOverlay />
     <NotificationCenter />
 
@@ -13,6 +14,8 @@
         <KeepAlive include="HomeRoot"><component :is="Component" /></KeepAlive>
       </Transition>
     </router-view>
+
+    <PluginPageCache />
 
     <!-- 一起听 Toast —— 全屏播放器未展开时新聊天走这里(节流) -->
     <LtChatToast />

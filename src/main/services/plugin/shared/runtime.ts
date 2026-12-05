@@ -27,5 +27,6 @@ export interface RuntimeHooks {
   authorize(key: string | undefined, name: string): Promise<void>
   rpc(method: string, data: any, signal?: AbortSignal): Promise<any>
   event(type: string, data: any): void
+  recordRpc?(method: string, data: any): void
   operationState(signal:AbortSignal):Promise<import('@shiqianjiang/ceru-plugin-sdk').OperationState>
 }

@@ -207,6 +207,7 @@ interface CustomAPI {
       adapterId: string,
       url?: string
     ) => Promise<import('@shiqianjiang/ceru-plugin-sdk').GuestInfo | null>
+    runtimeDiagnostics: (pluginId: string) => Promise<{ guests: import('@shiqianjiang/ceru-plugin-sdk').GuestInfo[]; calls: { time: number; method: string; origin?: string }[] }>
     guestList: (pluginId: string) => Promise<import('@shiqianjiang/ceru-plugin-sdk').GuestInfo[]>
     guestSelect: (pluginId: string, guestId: string | null) => Promise<void>
     guestUpdate: (

@@ -411,6 +411,7 @@ const beginCrossfade = async () => {
       await nextTick()
       try {
         await waitForAudioReady(secondary, signal)
+        return secondary.duration
       } catch (error) {
         if (!signal.aborted)
           console.warn('[crossfade] next audio buffer failed', {

@@ -415,7 +415,7 @@ const playSelectedSong = async (song: SongList, options: PlayOptions, intent: nu
       const audio = Audio.value.audio
       if (!audio) throw new Error('音频元素未初始化')
       reloadPlaybackUrl(url)
-      return waitForAudioReady(audio, controller.signal)
+      return waitForAudioReady(audio, controller.signal).then(() => audio.duration)
     }
     const loaded = await fallback.load(load)
     if (!current()) return
@@ -975,14 +975,14 @@ const setVolume = (percent: number, pluginId?: string, system = false) => {
 }
 // A user-selected quality has its own rollback. During the reload, the old
 // song's media-error listener would independently change sources or advance.
-export async function replacePlaybackQuality(url: string, sameTrack: () => boolean) {
+export async function replacePlaybackQuality(url: string, sameTrack: () => boolean, validate?: (duration: number) => void) {
   const intent = playIntent
   const current = () => intent === playIntent && sameTrack()
   const audio = Audio.value.audio
   const recover = currentPlaybackErrorHandler
   if (audio && recover) audio.removeEventListener('error', recover)
   try {
-    return await useDlnaStore().replaceQualitySource(url, current)
+    return await useDlnaStore().replaceQualitySource(url, current, validate)
   } finally {
     if (audio && recover && current() && audio === Audio.value.audio && recover === currentPlaybackErrorHandler)
       audio.addEventListener('error', recover, { once: true })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ScrollingText from './ScrollingText.vue'
+import { verifyTrackDuration } from '@common/trackDuration'
 import PlaybackTraceDialog from './PlaybackTraceDialog.vue'
 
 import type { DropdownMenuProps, DropdownOption } from 'naive-ui'
@@ -851,7 +852,7 @@ const switchQuality = async (quality: string) => {
     })
     if (!sameTrack() || Audio.value.url !== previousUrl ||
         dlnaStore.currentDevice?.location !== previousDevice) return
-    if (!(await replacePlaybackQuality(newUrl, sameTrack))) return
+    if (!(await replacePlaybackQuality(newUrl, sameTrack, duration => verifyTrackDuration(currentSong, duration)))) return
 
     userInfo.value.sourceQualityMap ??= {}
     userInfo.value.sourceQualityMap[src] = resolvedQuality
@@ -1653,6 +1654,7 @@ watch(showFullPlay, (val) => {
         </div>
 
         <div class="extra-controls">
+          <PluginSlot name="player.actions" />
           <!-- 一起听房间面板入口 —— 仅在房间内显示,点击直接展开房间浮层 -->
           <t-tooltip
             v-if="listenTogetherStore.isInRoom"

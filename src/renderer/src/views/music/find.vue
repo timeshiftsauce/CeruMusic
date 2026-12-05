@@ -327,6 +327,7 @@ onDeactivated(() => {
   <div id="findContainerRef" class="find-container">
     <header class="page-header">
       <h2>发现音乐</h2>
+      <PluginSlot name="home.header" />
       <p>探索最新最热的音乐内容</p>
     </header>
     <AccountCollections capability="recommend" />

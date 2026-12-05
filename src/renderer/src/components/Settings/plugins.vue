@@ -384,6 +384,12 @@
           </div>
         </template>
         <template #body>
+          <details v-if="diagnostics" class="runtime-diagnostics">
+            <summary>运行状态 · {{ diagnostics.guests.length }} 个子插件 · 最近 {{ diagnostics.calls.length }} 次调用</summary>
+            <div v-for="guest in diagnostics.guests" :key="guest.id">{{ guest.name }} · {{ guest.state }} {{ guest.error }}</div>
+            <div v-for="(call, index) in diagnostics.calls" :key="index">{{ formatTime(new Date(call.time)) }} · {{ call.method }} {{ call.origin }}</div>
+            <p v-if="!diagnostics.calls.length">本次运行暂无调用记录</p>
+          </details>
           <div class="console-container">
             <div class="console-header">
               <div class="console-info">
@@ -783,6 +789,7 @@ const onlineUrl = ref('')
 // 日志相关状态
 const logDialogVisible = ref(false)
 const currentLogPluginId = ref('')
+const diagnostics = ref<{ guests: GuestInfo[]; calls: { time: number; method: string; origin?: string }[] }>()
 const currentLogPluginName = ref('')
 /** 原始日志行（NDJSON 字符串或旧版纯文本）。 */
 const logs = ref<string[]>([])
@@ -1016,6 +1023,10 @@ async function openGuestPermissions(pluginId: string, guest: GuestInfo) {
         reason: '允许此子插件访问本机或局域网接口'
       }
     ]
+    if (plugins.value.find(item => item.pluginId === pluginId)?.descriptor?.guestAdapters?.some(
+      (adapter: any) => adapter.id === guest.adapterId && adapter.pluginActions?.length)) {
+      permissionItems.value.push({ key: 'plugin.invoke', name: 'plugin.invoke', reason: '允许调用兼容插件为此适配器声明的动作' })
+    }
     permissionSelection.value = await desktopBridge.api.plugins.guestPermissions(pluginId, guest.id)
     permissionsDialogVisible.value = true
   } catch (error: any) {
@@ -1267,7 +1278,13 @@ async function loadPluginLogs() {
   logsError.value = null
 
   try {
-    const result = await desktopBridge.api.plugins.getPluginLog(currentLogPluginId.value)
+    const id = currentLogPluginId.value
+    diagnostics.value = undefined
+    const [result, snapshot] = await Promise.all([
+      desktopBridge.api.plugins.getPluginLog(id), desktopBridge.api.plugins.runtimeDiagnostics(id)
+    ])
+    if (id !== currentLogPluginId.value) return
+    diagnostics.value = snapshot
     if (result && Array.isArray(result)) {
       logs.value = result
       // 换插件/刷新时清掉旧的折叠状态，避免索引串扰
@@ -2504,6 +2521,18 @@ onBeforeUnmount(() => {
 </style>
 
 <style lang="scss">
+.runtime-diagnostics {
+  max-height: 200px;
+  overflow: auto;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--td-component-border);
+  border-radius: var(--td-radius-medium);
+  color: var(--td-text-color-secondary);
+}
+.runtime-diagnostics summary { cursor: pointer; color: var(--td-text-color-primary); }
+.runtime-diagnostics div { margin-top: 4px; overflow-wrap: anywhere; }
+
 /* 日志弹窗样式 - 全局样式以支持 attach="body" */
 .log-dialog {
   height: 80vh;

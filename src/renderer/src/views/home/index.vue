@@ -14,7 +14,7 @@ defineOptions({ name: 'HomeRoot' })
             :enter-active-class="`animate__animated ${route.meta.transitionIn} animate__fast`"
             :leave-active-class="`animate__animated ${route.meta.transitionOut} animate__fast`"
           >
-            <KeepAlive exclude="list,PluginPage">
+            <KeepAlive exclude="list,PluginRouteOutlet">
               <component :is="Component" :key="route.name==='list' ? route.fullPath : undefined" />
             </KeepAlive>
           </Transition>

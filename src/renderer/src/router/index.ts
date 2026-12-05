@@ -15,8 +15,7 @@ const appRouter: RouteRecordRaw[] = [
       {
         path: '/plugin/:pluginId/:pageId',
         name: 'plugin-page',
-        props: true,
-        component: () => import('@renderer/components/PluginPage.vue')
+        component: () => import('@renderer/components/PluginRouteOutlet.vue')
       },
       {
         path: 'find',

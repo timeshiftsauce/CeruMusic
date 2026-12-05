@@ -1,6 +1,7 @@
 import { toRaw } from 'vue'
 import type { PlaybackTarget } from '@common/playbackAttempt'
 import { songKey } from '@common/musicItem'
+import { verifyTrackDuration } from '@common/trackDuration'
 import { isProviderTrackRef, normalizeAppTrackRef } from '@common/pluginMusic'
 import { calculateBestQuality } from '@common/utils/quality'
 import { desktopBridge } from '@renderer/services/desktopBridge'
@@ -228,7 +229,7 @@ export function createPlaybackFallback(song: SongList, current: () => boolean, b
 
   async function tryCandidate(
     item: Candidate,
-    load: (url: string) => Promise<void>,
+    load: (url: string) => Promise<void | number>,
     strategy?: FallbackStrategy
   ): Promise<Loaded | undefined> {
     const fallback = strategy !== undefined
@@ -290,10 +291,16 @@ export function createPlaybackFallback(song: SongList, current: () => boolean, b
     }
     trace.step('已获取播放地址，正在加载音频', 'info', actual)
     try {
-      await load(url)
-    } catch {
+      const duration = await load(url)
+      if (!current()) return
+      if (typeof duration === 'number') verifyTrackDuration(item.song, duration)
+    } catch (error) {
       failedUrls.add(url)
-      if (current()) trace.step('音频加载失败', 'error', actual)
+      if (current()) {
+        const detail = error instanceof Error ? error.message : undefined
+        if (detail) resolutionError ??= detail
+        trace.step('音频加载失败', 'error', actual, detail)
+      }
       return
     }
     if (!current()) return
@@ -345,7 +352,7 @@ export function createPlaybackFallback(song: SongList, current: () => boolean, b
     get resolutionError() {
       return resolutionError
     },
-    async load(loadAudio: (url: string) => Promise<void>): Promise<Loaded | undefined> {
+    async load(loadAudio: (url: string) => Promise<void | number>): Promise<Loaded | undefined> {
       if (!current()) return
       trace.status('resolving')
       if (initial) {

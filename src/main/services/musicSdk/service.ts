@@ -17,6 +17,7 @@ import {
 } from './type'
 import pluginService from '../plugin/index'
 import { searchLocal } from './localSource'
+import { probeResolvedMedia } from './mediaHealth'
 import { assertResourceRef, retargetTrackRef } from '@shiqianjiang/ceru-plugin-sdk'
 import {
   isProviderTrackRef,
@@ -267,6 +268,7 @@ function main(source: string = 'wy') {
         quality,
         options.scopedRecovery
       )
+      await probeResolvedMedia(originalUrl, songInfo)
       // 按需异步缓存，不阻塞返回
       if (cacheable) {
         musicCacheService

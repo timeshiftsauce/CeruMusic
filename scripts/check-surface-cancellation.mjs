@@ -8,15 +8,15 @@ import { SurfaceSession } from 'ceru-plugin-core-v2/surface'
 const require = createRequire(import.meta.url)
 const fixture = { handlers: new Map(), ipcFailures: [], window: {}, host: undefined }
 const electron = `
-export const app={once(){}}, BrowserWindow={}, Notification={}, clipboard={}, dialog={}, globalShortcut={}, nativeTheme={}, shell={};
+export const app={once(){}}, BrowserWindow={}, Notification={}, session={}, safeStorage={}, powerMonitor={}, clipboard={}, dialog={}, globalShortcut={}, nativeTheme={}, shell={};
 export const ipcMain={handle:(channel,handler)=>fixture.handlers.set(channel,handler)};
-export const contextBridge={};
+export const contextBridge={}, webUtils={};
 export const ipcRenderer={invoke:async(channel,...args)=>{
   try { return await fixture.handlers.get(channel)({},...args) }
   catch(error) { fixture.ipcFailures.push(error); throw error }
 }};`
 const bridge = `export const developerEntriesChanged=()=>{}, pluginChanged=()=>{}, sendPluginNotice=()=>{},
-  callPluginUI=async()=>{}, publishPluginSurface=()=>{}, publishPluginAccountChanged=()=>{},
+  callPluginUI=async()=>{}, publishPluginSurface=()=>{}, publishPluginAccountChanged=()=>{}, publishHookNames=()=>{}, desktopLyricRequester=()=>{}, notifyDesktopLyricSelection=()=>{},
   assertMainWindowRequest=()=>{}, assertPluginUIRequest=()=>{};`
 async function load(path, mocks) {
   const output = await build({
@@ -72,7 +72,7 @@ const { default: PluginHost } = await load('src/main/services/plugin/v2/V2Plugin
     'export const getPluginConfig=()=>({}),savePluginConfig=()=>{},getPluginPermissions=()=>[],savePluginPermissions=()=>{}',
   './shareResolver': 'export const exportShareResolver=()=>{}',
   '../storage': 'export class PluginStorage {}',
-  '../webDrawer': 'export const protectPluginFrames=()=>{}',
+  '../webDrawer': 'export const protectPluginFrames=()=>{}, registerSurfaceDocument=()=>{}, forgetSurfaceDocument=()=>{}',
   '../playbackRequests': 'export const registerPlaybackRequest=()=>{}',
   '../sharing': 'export const createShareDescriptor=()=>{},readShareDescriptor=()=>{}'
 })
@@ -90,13 +90,15 @@ const { default: init } = await load('src/main/events/plugins.ts', {
   electron,
   '../utils/path': 'export const getAppDirPath=()=>"unused"',
   '../services/ConfigManager': 'export const configManager={get:()=>undefined}',
-  '../services/plugin/operations/bus': 'export const getHookControls=()=>{},hookSnapshot=()=>{},operationBus={},setupHookPolicy=()=>{},updateHookControls=()=>{}',
+  '../router': 'export const deepLinkRouter={}',
+  '../services/plugin/operations/downloads': 'export const replayDownload=()=>{}',
+  '../services/plugin/operations/bus': 'export const getHookControls=()=>{},hookSnapshot=()=>{},operationBus={},routeBus={},searchBus={},libraryBus={},windowBus={},sharingBus={},linkBus={},notificationBus={},setupHookPolicy=()=>{},updateHookControls=()=>{}',
   '../services/plugin': 'export default { getPluginById:()=>fixture.host }',
   '../services/songList/ManageSongList': 'export default class ManageSongList {}',
   '../logger': 'export const pluginLog=console',
   '../services/plugin/uiBridge': bridge,
   '../services/plugin/externalInstall':
-    'export const prepareExternalPlugin=()=>{},commitExternalPlugin=()=>{},discardExternalPlugin=()=>{}'
+    'export const prepareExternalPlugin=()=>{},commitExternalPlugin=()=>{},discardExternalPlugin=()=>{},queueExternalPluginFile=()=>{}'
 })
 init()
 const { desktopApi } = await load('src/preload/desktopApi.ts', { electron })

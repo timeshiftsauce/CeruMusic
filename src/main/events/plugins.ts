@@ -414,6 +414,7 @@ export default function InitPluginService() {
   ipcMain.handle('plugin:guest-import', (_event, pluginId, adapterId, url) =>
     guestHost(pluginId).importGuest(adapterId, url)
   )
+  ipcMain.handle('plugin:runtime-diagnostics', (_event, pluginId) => pluginService.getPluginById(pluginId)?.runtimeDiagnostics() ?? { guests: [], calls: [] })
   ipcMain.handle('plugin:guest-list', (_event, pluginId) => pluginService.listGuests(pluginId))
   ipcMain.handle('plugin:guest-select', (_event, pluginId, guestId) =>
     pluginService.selectGuest(pluginId, guestId)

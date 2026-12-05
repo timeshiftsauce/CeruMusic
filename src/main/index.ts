@@ -409,6 +409,7 @@ function toggleAppFullScreen(win: BrowserWindow | null): void {
 
 import { downloadManager } from './services/DownloadManager'
 import pluginService from './services/plugin/index'
+import { readSurfaceDocument } from './services/plugin/webDrawer'
 import { bindWindowLifecycle, bindSystemLifecycle, createQuitGate } from './services/plugin/lifecycle'
 import musicSdkService, { resolveDownloadUrl } from './services/musicSdk/service'
 import { musicCacheService } from './services/musicCache'
@@ -806,6 +807,7 @@ registerAutoUpdateEvents()
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 protocol.registerSchemesAsPrivileged([
+  { scheme: 'ceru-plugin', privileges: { standard: true, secure: true } },
   { scheme: 'ceru-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } },
   { scheme: 'ceru-local', privileges: { standard: true, secure: true, stream: true } },
   { scheme: 'ceru-cover', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }
@@ -816,6 +818,7 @@ app.whenReady().then(async () => {
   protocol.handle('ceru-media', request => pluginMedia.handle(request, rendererOrigin))
   app.once('will-quit', () => pluginMedia.dispose())
   protocol.handle('ceru-local', openLocalMedia)
+  protocol.handle('ceru-plugin', readSurfaceDocument)
   protocol.handle('ceru-cover', createCoverHandler(url => musicCacheService.resolveCoverUrl(url), is.dev ? process.env.ELECTRON_RENDERER_URL : undefined))
   // 尽早挂上跨域放宽 —— 首屏的通知卡片 / 插件 iframe 就要用(详见 services/iframeEmbed)
   allowCrossOriginEmbeds()
@@ -893,7 +896,8 @@ app.whenReady().then(async () => {
   // 系统音频采集 - 媒体权限授权流程
   // 渲染端必须先调用 system-audio:prepare-capture 拿一次性令牌，否则 PermissionRequest 会被拒
   const mainSession = session.defaultSession
-  mainSession.setPermissionCheckHandler((webContents, permission) => {
+  mainSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
+    if (requestingOrigin.startsWith('ceru-plugin:')) return false
     if (permission === 'media') {
       if (!webContents || !isMainWindowWebContents(webContents)) {
         return false
@@ -902,7 +906,8 @@ app.whenReady().then(async () => {
     }
     return true
   })
-  mainSession.setPermissionRequestHandler((webContents, permission, callback) => {
+  mainSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (details.requestingUrl.startsWith('ceru-plugin:')) return callback(false)
     if (permission === 'media') {
       if (!webContents || !isMainWindowWebContents(webContents)) {
         callback(false)

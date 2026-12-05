@@ -175,6 +175,7 @@ onBeforeUnmount(cancelPendingScroll)
       </aside>
       <main class="content-panel" aria-label="设置内容">
         <div class="page-heading">
+          <PluginSlot name="settings.sections" />
           <div class="page-heading-copy">
             <h1>{{ extension?.title ?? currentCategory.label }}</h1>
             <p>{{ extension ? (extension.pluginName === extension.title ? '管理插件账号与功能' : extension.pluginName) : currentCategory.description }}</p>
