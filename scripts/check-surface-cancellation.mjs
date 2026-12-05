@@ -88,6 +88,7 @@ fixture.host = Object.assign(Object.create(PluginHost.prototype), {
 fixture.host.isDisabled = () => false
 const { default: init } = await load('src/main/events/plugins.ts', {
   electron,
+  './pluginMarket': 'export const registerPluginMarket=()=>{}',
   '../utils/path': 'export const getAppDirPath=()=>"unused"',
   '../services/ConfigManager': 'export const configManager={get:()=>undefined}',
   '../router': 'export const deepLinkRouter={}',
