@@ -157,28 +157,25 @@ export class KaraokeModel {
   private async fetchPack(signal: AbortSignal) {
     this.set('probing')
     await mkdir(this.directory, { recursive: true })
-    const mirrors = (await probeMirrors(undefined, signal)).sort(
-      (a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity)
-    )
+    const base = this.pack.base
+    const sources = base.startsWith('https://huggingface.co/')
+      ? [base, base.replace('https://huggingface.co/', 'https://hf-mirror.com/')]
+      : (await probeMirrors(undefined, signal))
+          .sort((a, b) => (a.ms ?? Infinity) - (b.ms ?? Infinity))
+          .map((mirror) => buildMirrorUrl(mirror.url, base))
     let finished = 0
     for (const file of this.pack.files) {
       const path = join(this.directory, file.name)
       if (!(await valid(path, file))) {
         let lastError = '没有可用的下载线路'
         let installed = false
-        for (const mirror of mirrors) {
+        for (const source of sources) {
           signal.throwIfAborted()
           try {
             const partial = path + '.part'
             if ((await size(partial)) > file.bytes) await rm(partial, { force: true })
             if ((await size(partial)) !== file.bytes) {
-              await this.transfer(
-                buildMirrorUrl(mirror.url, this.pack.base + file.name),
-                partial,
-                file.bytes,
-                finished,
-                signal
-              )
+              await this.transfer(source + file.name, partial, file.bytes, finished, signal)
             }
             this.set('verifying', finished + file.bytes)
             if (!(await valid(partial, file))) {

@@ -51,7 +51,13 @@ export const CONTRIBUTION_TYPES = {
     description: '由所属插件执行，不参与音源分配'
   },
   lyricConverters: { group: 'services', label: '歌词格式转换', description: '解析和导出歌词格式' },
-  guestAdapters: { group: 'services', label: '插件兼容环境', description: '加载兼容格式的子插件' }
+  guestAdapters: { group: 'services', label: '插件兼容环境', description: '加载兼容格式的子插件' },
+  services: { group: 'interop', label: '插件服务', description: '向其他插件提供服务' },
+  dependencies: { group: 'interop', label: '服务依赖', description: '使用其他插件的服务' },
+  regions: { group: 'appearance', label: '播放器区域', description: '播放器界面' },
+  skins: { group: 'appearance', label: '播放器皮肤', description: '播放器外观' },
+  nativeModules: { group: 'runtime', label: '原生模块', description: '随插件加载的原生模块' },
+  server: { group: 'runtime', label: '本地服务', description: '插件服务入口' }
 } satisfies Record<string, { group: string; label: string; description: string }>
 
 const slotNames: Record<string, string> = {
@@ -62,6 +68,7 @@ const slotNames: Record<string, string> = {
   'playlist.header.actions': '歌单页操作区',
   'playlist.item.actions': '歌单歌曲菜单',
   'player.actions': '播放器操作区',
+  'host.resident': '后台常驻组件',
   'settings.sections': '设置页面',
   'playlist.import': '歌单导入菜单',
   'playlist.actions': '歌单菜单',
@@ -70,6 +77,27 @@ const slotNames: Record<string, string> = {
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+
+const regionNames: Record<string, string> = {
+  'player.lyrics': '歌词',
+  'player.artwork': '封面',
+  'player.background': '背景',
+  'player.visualizer': '频谱',
+  'player.songInfo': '歌曲信息',
+  'player.stage': '全屏舞台',
+  desktopLyric: '桌面歌词'
+}
+
+function regionTitle(region: string) {
+  const [name, version] = region.split('@')
+  return regionNames[name]
+    ? regionNames[name] + (version && version !== '1' ? ' @' + version : '')
+    : region
+}
+
+function serviceTitle(id: string) {
+  return id.startsWith('browser-audio.') ? '浏览器音频服务' : `插件服务 · ${id}`
+}
 
 function registrationStatus(ids: string[] | undefined, id: string): string {
   return ids ? (ids.includes(id) ? '已注册' : '尚未注册') : '已声明'
@@ -82,12 +110,16 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
     home: { key: '__ui', name: '首页界面', rows: [] },
     playlists: { key: '__playlists', name: '歌单界面', rows: [] },
     extensions: { key: '__extensions', name: '其他界面', rows: [] },
-    services: { key: '__services', name: '其他服务', rows: [] },
+    interop: { key: '__interop', name: '插件服务与依赖', rows: [] },
+    services: { key: '__services', name: '音源与工具', rows: [] },
+    appearance: { key: '__appearance', name: '播放器外观', rows: [] },
+    runtime: { key: '__runtime', name: '运行组件', rows: [] },
     operations: { key: '__operations', name: '插件操作', rows: [] },
     surfaces: { key: '__surfaces', name: '可用界面', rows: [] },
     unknown: { key: '__unknown', name: '未识别扩展', rows: [] }
   }
   const homeRows = new Map<string, ContributionRow>()
+  const pluginNames = new Map(plugins.map(({ descriptor }) => [descriptor.id, descriptor.name]))
 
   for (const plugin of plugins) {
     const {
@@ -102,6 +134,12 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
       actions: declaredActions,
       lyricConverters,
       guestAdapters,
+      services = [],
+      dependencies = [],
+      regions = [],
+      skins = [],
+      nativeModules = [],
+      server,
       views: surfaces,
       ...other
     } = plugin.descriptor
@@ -119,6 +157,50 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
       commands: declaredActions,
       lyricConverters,
       guestAdapters,
+      services: services.map((service) => ({
+        ...service,
+        title: serviceTitle(service.id),
+        description: [
+          service.description,
+          `${service.id} · v${service.version}`,
+          service.methods.join('、')
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      })),
+      dependencies: dependencies.map((dep) => ({
+        id: JSON.stringify([dep.targetPluginId, dep.service]),
+        title: `使用 ${pluginNames.get(dep.targetPluginId) || dep.targetPluginId} 的${serviceTitle(dep.service)}`,
+        description: `${dep.service} · 要求版本 ${dep.version}`,
+        optional: dep.optional
+      })),
+      regions: regions.map((item) => ({
+        ...item,
+        id: item.region,
+        title: regionTitle(item.region),
+        description: `播放器区域 · ${surfaces.find((view) => view.id === item.view)?.title || item.view}`
+      })),
+      skins: skins.map((item) => ({
+        ...item,
+        description: item.regions.map(regionTitle).join('、') || '播放器皮肤'
+      })),
+      nativeModules: nativeModules.map((item) => ({
+        id: item.name,
+        title: item.name,
+        description: Object.keys(item.platforms).join('、')
+      })),
+      server: server
+        ? [
+            {
+              id: server.module,
+              title: server.lan ? '局域网服务' : '本机服务',
+              description: [
+                server.runtime === 'node' ? 'Node 服务' : '沙箱服务',
+                server.module
+              ].join(' · ')
+            }
+          ]
+        : [],
       ...Object.fromEntries(
         Object.entries(other).filter(
           ([key, value]) => Array.isArray(value) && key !== 'permissions'
@@ -138,7 +220,7 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
       const items = Array.isArray(rawItems) ? rawItems : [rawItems]
       for (const [index, rawItem] of items.entries()) {
         const item = rawItem && typeof rawItem === 'object' ? (rawItem as Record<string, any>) : {}
-        const id = text(item.id) || String(index)
+        const id = text(item.id) || text(rawItem) || text(item.name)
         const surface = surfaces.find((view) => view.id === item.view)
         let group = descriptor?.group ?? 'unknown'
         const row: ContributionRow = {
@@ -147,7 +229,7 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
             text(item.title) ||
             text(item.name) ||
             surface?.title ||
-            `${descriptor?.label ?? type} · ${id}`,
+            [descriptor?.label ?? type, id].filter(Boolean).join(' · '),
           description:
             text(item.description) || descriptor?.description || `当前澜音未识别此类声明：${type}`,
           status: descriptor ? '已声明' : '尚未识别',
@@ -162,7 +244,13 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
           row.description = `${row.description} · 插件内操作`
         } else if (type === 'accountItems') {
           row.description += item.logoutAction ? '、退出登录' : ''
-          row.status = registrationStatus(actions, item.action)
+          row.status = item.action
+            ? registrationStatus(actions, item.action)
+            : registrationStatus(plugin.registrations?.accounts, id)
+        } else if (type === 'services') {
+          row.status = registrationStatus(plugin.registrations?.services, id)
+        } else if (type === 'dependencies') {
+          row.status = item.optional ? '可选依赖' : '必需依赖'
         } else if (type === 'playlistImporters') {
           row.status = registrationStatus(plugin.registrations?.importers, id)
         } else if (type === 'lyricConverters') {
@@ -193,7 +281,11 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
         }
         if (item.view) {
           if (!surface) row.status = '缺少界面声明'
-          else if (type === 'playlistSections' && plugin.descriptor.runtime === 2 && surface.kind !== 'native')
+          else if (
+            type === 'playlistSections' &&
+            plugin.descriptor.runtime === 2 &&
+            surface.kind !== 'native'
+          )
             row.status = '需要原生界面'
           else if (surface.kind === 'native' && actions && !actions.includes(surface.module))
             row.status = '界面尚未注册'
@@ -255,14 +347,16 @@ export function getPluginContributionGroups(plugins: CatalogPlugin[]): Contribut
     const registryTypes: Record<string, ContributionType> = {
       providers: 'providers',
       importers: 'playlistImporters',
-      lyricConverters: 'lyricConverters'
+      lyricConverters: 'lyricConverters',
+      services: 'services',
+      accounts: 'accountItems'
     }
     for (const [registry, ids] of Object.entries(plugin.registrations ?? {})) {
       if (registry === 'actions') continue
       const type = Object.hasOwn(registryTypes, registry) ? registryTypes[registry] : undefined
       for (const id of ids) {
         if (type && contributions[type]?.some((item) => item.id === id)) continue
-        groups[type ? 'services' : 'unknown'].rows.push({
+        groups[type ? CONTRIBUTION_TYPES[type].group : 'unknown'].rows.push({
           key: JSON.stringify([plugin.pluginId, 'registered', registry, id]),
           label: `${type ? CONTRIBUTION_TYPES[type].label : registry} · ${id}`,
           description: type

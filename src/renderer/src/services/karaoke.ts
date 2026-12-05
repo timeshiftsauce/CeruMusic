@@ -45,29 +45,33 @@ export function observeKaraokeModel() {
   if (!observers++) {
     const api = desktopBridge.api.karaoke
     const changed = new Set<PackId>()
+    let initializing = true
+    const chooseInstalled = () => {
+      if (currentDownload.value.phase !== 'absent') return
+      const alternative = modelDownloads.value.find((item) => item.phase === 'ready')
+      if (alternative) selectPack(alternative.id)
+    }
     const update = (state: ModelDownload) => {
       modelDownloads.value = modelDownloads.value.map((item) =>
         item.id === state.id ? state : item
       )
       if (selectedPack.value.id === state.id && state.phase !== 'ready') setKaraokeEnabled(false)
-      if (state.phase === 'absent' && state.id === selectedPack.value.id) {
-        const alternative = modelDownloads.value.find((item) => item.phase === 'ready')
-        if (alternative) selectPack(alternative.id)
-      }
-      if (state.phase === 'ready' && currentDownload.value.phase === 'absent') selectPack(state.id)
     }
     unsubscribe = api.subscribe((state) => {
       changed.add(state.id)
       update(state)
+      if (!initializing) chooseInstalled()
     })
     void api
       .status()
       .then((states) => {
         states.filter((s) => !changed.has(s.id)).forEach(update)
-        const installed = modelDownloads.value.find((d) => d.phase === 'ready')
-        if (installed && currentDownload.value.phase === 'absent') selectPack(installed.id)
       })
       .catch(() => {})
+      .finally(() => {
+        initializing = false
+        chooseInstalled()
+      })
   }
   return () => {
     if (--observers === 0) unsubscribe?.()

@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { MicrophoneIcon, DownloadIcon, RefreshIcon, CloseIcon } from 'tdesign-icons-vue-next'
 import {
-  MicrophoneIcon,
-  AdjustmentIcon,
-  ChevronLeftIcon,
-  RefreshIcon,
-  CloseIcon
-} from 'tdesign-icons-vue-next'
-import { karaokePacks, modelPhaseLabel, packBytes, type PackId } from '@common/karaoke'
+  karaokePacks,
+  modelPhaseLabel,
+  packBytes,
+  type ModelPhase,
+  type PackId
+} from '@common/karaoke'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import {
   currentDownload,
@@ -34,15 +34,18 @@ const props = defineProps<{
   casting: boolean
 }>()
 const emit = defineEmits<{ close: []; downloads: []; rate: [number] }>()
-const advanced = ref(false),
-  confirmRemove = ref<PackId | null>(null)
+const tab = ref<'mix' | 'models'>('mix')
+const confirmRemove = ref<PackId | null>(null)
 const removingPack = ref<PackId | null>(null)
+const body = ref<HTMLElement>()
+let resizeMotion: Animation | undefined
 const panel = ref<HTMLElement>(),
   position = ref<Record<string, string>>({ left: '12px', bottom: '86px' })
 const notice = ref('')
 const installed = computed(() => currentDownload.value.phase === 'ready')
 const busy = (phase: string) => ['probing', 'downloading', 'verifying'].includes(phase)
-const progress = computed(() => percent(currentDownload.value))
+const downloadAction = (phase: ModelPhase) =>
+  phase === 'paused' ? '继续下载' : phase === 'failed' ? '重试下载' : '下载'
 const api = desktopBridge.api.karaoke
 const stop = observeKaraokeModel()
 function place() {
@@ -105,19 +108,33 @@ function close() {
   emit('close')
   props.anchor?.focus({ preventScroll: true })
 }
-async function setAdvanced(value: boolean) {
-  advanced.value = value
-  confirmRemove.value = null
-  await nextTick()
-  if (!props.show) return
-  place()
-  panel.value?.focus({ preventScroll: true })
+function holdTabHeight() {
+  const el = body.value
+  if (!el || !window.matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+  const height = el.getBoundingClientRect().height
+  resizeMotion?.cancel()
+  el.style.height = height + 'px'
+}
+function fitTabHeight() {
+  const el = body.value
+  if (!el) return
+  const start = parseFloat(el.style.height)
+  el.style.removeProperty('height')
+  el.scrollTop = 0
+  if (!Number.isFinite(start)) return
+  const end = el.getBoundingClientRect().height
+  if (Math.abs(start - end) > 1) {
+    resizeMotion = el.animate([{ height: start + 'px' }, { height: end + 'px' }], {
+      duration: 180,
+      easing: 'ease-out'
+    })
+  }
 }
 watch(
   () => props.show,
   async (open) => {
     if (!open) return
-    advanced.value = false
+    tab.value = installed.value ? 'mix' : 'models'
     confirmRemove.value = null
     notice.value = ''
     await nextTick()
@@ -130,6 +147,7 @@ onMounted(() => {
   document.addEventListener('pointerdown', outside, true)
 })
 onUnmounted(() => {
+  resizeMotion?.cancel()
   stop()
   window.removeEventListener('resize', place)
   document.removeEventListener('pointerdown', outside, true)
@@ -143,186 +161,247 @@ onUnmounted(() => {
         v-if="show"
         ref="panel"
         class="karaoke-panel"
-        :class="{ glass: fullScreen, expanded: advanced }"
+        :class="{ glass: fullScreen }"
         :style="position"
         tabindex="-1"
         role="dialog"
-        :aria-label="advanced ? '伴唱高级调节' : '伴唱模式'"
+        aria-label="伴唱"
         @keydown.esc.stop="close"
       >
-        <template v-if="!advanced">
-          <div class="compact-row">
-            <button
-              class="mode"
-              role="switch"
-              :aria-checked="karaokeEnabled"
-              aria-label="伴唱模式"
-              :disabled="!installed || casting"
-              @click="setKaraokeEnabled(!karaokeEnabled)"
-            >
-              <MicrophoneIcon size="19" />
-              <span>伴唱（Beta）</span>
-              <i :class="{ on: karaokeEnabled }" />
-            </button>
-            <div v-if="installed" class="quick-balance">
-              <div class="balance-labels" aria-hidden="true">
-                <span>人声</span><span>原声</span><span>伴奏</span>
-              </div>
-              <input
-                v-model.number="karaokeBalance"
-                type="range"
-                min="-100"
-                max="100"
-                step="1"
-                aria-label="声伴比例"
-                :disabled="casting"
-                @input="setKaraokeEnabled(true)"
-              />
-            </div>
-            <button
-              v-else-if="busy(currentDownload.phase)"
-              class="download-action"
-              @click="emit('downloads')"
-            >
-              {{ modelPhaseLabel[currentDownload.phase] }} · {{ progress }}%
-            </button>
-            <button
-              v-else
-              class="download-action"
-              @click="action(() => api.download(selectedPack.id))"
-            >
-              {{
-                currentDownload.phase === 'paused'
-                  ? '继续下载'
-                  : currentDownload.phase === 'failed'
-                    ? '重试下载'
-                    : '下载资源包'
-              }}
-              · {{ (packBytes(selectedPack) / 1e6).toFixed(1) }} MB
-            </button>
-            <button
-              class="icon"
-              title="高级调节与资源包"
-              aria-label="高级调节与资源包"
-              @click="setAdvanced(true)"
-            >
-              <AdjustmentIcon />
-            </button>
+        <header>
+          <span class="mic-tile" aria-hidden="true"><MicrophoneIcon size="22" /></span>
+          <div class="heading">
+            <h2>伴唱 <small>Beta</small></h2>
+            <p>
+              <span :key="installed ? selectedPack.id : 'absent'" class="model-name">{{
+                installed ? selectedPack.name : '选择分轨模型'
+              }}</span>
+            </p>
           </div>
-        </template>
-        <template v-else>
-          <header>
-            <button class="icon" aria-label="返回简洁面板" @click="setAdvanced(false)">
-              <ChevronLeftIcon />
-            </button>
-            <strong>高级调节</strong
-            ><button class="reset" @click="reset"><RefreshIcon />重置</button>
-            <button class="icon" aria-label="关闭" @click="close"><CloseIcon /></button>
-          </header>
-          <div class="advanced-body">
-            <label class="field"
-              ><b>声伴比例</b
-              ><input
-                v-model.number="karaokeBalance"
-                type="range"
-                min="-100"
-                max="100"
-                :disabled="!installed || casting"
-                @input="setKaraokeEnabled(true)"
-              />
-              <small><span>人声</span><span>原声</span><span>伴奏</span></small></label
-            >
-            <label class="field"
-              ><b
-                >变速 <em>{{ rate }}×</em></b
-              ><input
-                type="range"
-                min="0.5"
-                max="2"
-                step="0.05"
-                :value="rate"
-                @input="emit('rate', Number(($event.target as HTMLInputElement).value))"
-              />
-              <small><span>0.5×</span><span>2×</span></small></label
-            >
-            <label class="field"
-              ><b
-                >变调 <em>{{ karaokePitch > 0 ? '+' : '' }}{{ karaokePitch }} 半音</em></b
-              >
-              <input
-                v-model.number="karaokePitch"
-                type="range"
-                min="-12"
-                max="12"
-                step="1"
-                :disabled="!installed || casting"
-                @input="setKaraokeEnabled(true)"
-              />
-              <small><span>−12</span><span>0</span><span>+12</span></small></label
-            >
-            <template v-if="installed">
-              <h4>分轨音量</h4>
-              <label v-for="name in selectedPack.stems" :key="name" class="stem">
-                <span>{{ name }}</span
-                ><input
-                  type="range"
-                  min="0"
-                  max="100"
-                  :aria-label="name + '音量'"
-                  :value="karaokeGains[name] ?? 100"
-                  :disabled="casting"
-                  @input="setStemGain(name, $event)"
-                />
-                <em>{{ karaokeGains[name] ?? 100 }}%</em>
-              </label>
-            </template>
-            <h4>资源包</h4>
-            <div v-for="(pack, i) in karaokePacks" :key="pack.id" class="pack">
-              <div>
-                <b>{{ pack.name }}</b
-                ><small
-                  >{{ pack.stems.join(' · ') }} · {{ (packBytes(pack) / 1e6).toFixed(1) }} MB</small
-                >
-              </div>
-              <template v-if="modelDownloads[i].phase === 'ready'">
-                <button
-                  :disabled="selectedPack.id === pack.id || removingPack === pack.id"
-                  @click="selectPack(pack.id)"
-                >
-                  {{ selectedPack.id === pack.id ? '使用中' : '切换' }}
-                </button>
-                <button
-                  v-if="confirmRemove !== pack.id"
-                  :disabled="!!removingPack"
-                  @click="confirmRemove = pack.id"
-                >
-                  {{ removingPack === pack.id ? '正在卸载' : '卸载' }}
-                </button>
-                <button v-else @click="removePack(pack.id)">确认卸载</button>
+          <button
+            class="switch"
+            role="switch"
+            aria-label="启用伴唱"
+            :aria-checked="karaokeEnabled"
+            :disabled="!installed || casting"
+            @click="setKaraokeEnabled(!karaokeEnabled)"
+          >
+            <i />
+          </button>
+          <button class="icon" aria-label="关闭伴唱面板" @click="close"><CloseIcon /></button>
+        </header>
+
+        <nav aria-label="伴唱面板" :class="{ 'models-tab': tab === 'models' }">
+          <button :aria-pressed="tab === 'mix'" @click="tab = 'mix'">调音台</button>
+          <button :aria-pressed="tab === 'models'" @click="tab = 'models'">
+            模型库 <span>{{ karaokePacks.length }}</span>
+          </button>
+        </nav>
+        <div ref="body" class="body" :class="{ 'models-tab': tab === 'models' }">
+          <Transition
+            name="karaoke-tab"
+            mode="out-in"
+            @before-leave="holdTabHeight"
+            @enter="fitTabHeight"
+          >
+            <div :key="tab">
+              <template v-if="tab === 'models'">
+                <div class="section-heading">
+                  <h3>分轨模型</h3>
+                  <button class="link" @click="emit('downloads')"><DownloadIcon /> 下载记录</button>
+                </div>
+                <ul class="models">
+                  <li
+                    v-for="(pack, i) in karaokePacks"
+                    :key="pack.id"
+                    class="model"
+                    :class="{ selected: installed && selectedPack.id === pack.id }"
+                  >
+                    <div class="model-info">
+                      <h4>
+                        {{ pack.name }}
+                        <span v-if="pack.id === 'spleeter-two'" class="recommended"
+                          >低配置首选</span
+                        >
+                      </h4>
+                      <p>{{ pack.description }}</p>
+                      <small
+                        >{{ pack.stems.length }} 轨 <i>·</i>
+                        {{ (packBytes(pack) / 1e6).toFixed(1) }} MB</small
+                      >
+                    </div>
+                    <div class="actions">
+                      <template v-if="modelDownloads[i].phase === 'ready'">
+                        <span v-if="selectedPack.id === pack.id" class="in-use">已选用</span>
+                        <button
+                          v-else
+                          class="action"
+                          :aria-label="'使用 ' + pack.name"
+                          @click="selectPack(pack.id)"
+                        >
+                          使用
+                        </button>
+                        <button
+                          class="link"
+                          :disabled="!!removingPack"
+                          @click="
+                            confirmRemove === pack.id
+                              ? removePack(pack.id)
+                              : (confirmRemove = pack.id)
+                          "
+                        >
+                          {{
+                            removingPack === pack.id
+                              ? '卸载中'
+                              : confirmRemove === pack.id
+                                ? '确认卸载'
+                                : '卸载'
+                          }}
+                        </button>
+                        <button
+                          v-if="confirmRemove === pack.id"
+                          class="link"
+                          @click="confirmRemove = null"
+                        >
+                          取消
+                        </button>
+                      </template>
+                      <button
+                        v-else-if="busy(modelDownloads[i].phase)"
+                        class="action"
+                        :aria-label="'暂停下载 ' + pack.name"
+                        @click="action(() => api.pause(pack.id))"
+                      >
+                        暂停
+                      </button>
+                      <button
+                        v-else
+                        class="action"
+                        :aria-label="downloadAction(modelDownloads[i].phase) + ' ' + pack.name"
+                        @click="action(() => api.download(pack.id))"
+                      >
+                        {{ downloadAction(modelDownloads[i].phase) }}
+                      </button>
+                    </div>
+                    <div
+                      v-if="busy(modelDownloads[i].phase) || modelDownloads[i].phase === 'paused'"
+                      class="progress"
+                    >
+                      <progress
+                        :value="percent(modelDownloads[i])"
+                        max="100"
+                        :aria-label="pack.name + ' 下载进度'"
+                      />
+                      <small
+                        >{{ modelPhaseLabel[modelDownloads[i].phase] }} ·
+                        {{ percent(modelDownloads[i]) }}%</small
+                      >
+                    </div>
+                    <p v-else-if="modelDownloads[i].phase === 'failed'" class="error">
+                      {{ modelDownloads[i].message || '下载失败' }}
+                    </p>
+                  </li>
+                </ul>
               </template>
-              <button v-else-if="busy(modelDownloads[i].phase)" @click="emit('downloads')">
-                {{ modelPhaseLabel[modelDownloads[i].phase] }} {{ percent(modelDownloads[i]) }}%
-              </button>
-              <button v-else @click="action(() => api.download(pack.id))">
-                {{ modelDownloads[i].phase === 'paused' ? '继续' : '下载' }}
-              </button>
+              <template v-else>
+                <div class="section-heading">
+                  <h3>播放调节</h3>
+                  <button class="link" @click="reset"><RefreshIcon /> 重置</button>
+                </div>
+                <div class="mix-fields">
+                  <label class="field balance"
+                    ><b
+                      >声伴比例
+                      <output>{{
+                        karaokeBalance === 0
+                          ? '原声'
+                          : (karaokeBalance > 0 ? '伴奏 ' : '人声 ') +
+                            Math.abs(karaokeBalance) +
+                            '%'
+                      }}</output></b
+                    >
+                    <input
+                      v-model.number="karaokeBalance"
+                      type="range"
+                      min="-100"
+                      max="100"
+                      :disabled="!installed || casting"
+                      @input="setKaraokeEnabled(true)"
+                    />
+                    <small><span>人声</span><span>原声</span><span>伴奏</span></small>
+                  </label>
+                  <label class="field"
+                    ><b
+                      >变速 <output>{{ rate }}×</output></b
+                    >
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="2"
+                      step="0.05"
+                      :value="rate"
+                      @input="emit('rate', Number(($event.target as HTMLInputElement).value))"
+                    />
+                    <small><span>0.5×</span><span>2×</span></small>
+                  </label>
+                  <label class="field"
+                    ><b
+                      >变调
+                      <output>{{ karaokePitch > 0 ? '+' : '' }}{{ karaokePitch }} 半音</output></b
+                    >
+                    <input
+                      v-model.number="karaokePitch"
+                      type="range"
+                      min="-12"
+                      max="12"
+                      :disabled="!installed || casting"
+                      @input="setKaraokeEnabled(true)"
+                    />
+                    <small><span>−12</span><span>+12</span></small>
+                  </label>
+                </div>
+                <template v-if="installed">
+                  <div class="section-heading">
+                    <h3>分轨音量</h3>
+                    <small>{{ selectedPack.name }}</small>
+                  </div>
+                  <label v-for="name in selectedPack.stems" :key="name" class="stem"
+                    ><span>{{ name }}</span>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      :aria-label="name + '音量'"
+                      :value="karaokeGains[name] ?? 100"
+                      :disabled="casting"
+                      @input="setStemGain(name, $event)"
+                    /><output>{{ karaokeGains[name] ?? 100 }}%</output>
+                  </label>
+                </template>
+                <button v-else class="choose-model" @click="tab = 'models'">
+                  选择并下载分轨模型
+                </button>
+              </template>
             </div>
-          </div>
-        </template>
-        <div v-if="karaokePlaybackError && !casting && !notice" class="panel-status">
-          <p role="status" :title="karaokePlaybackError">暂播原声 · {{ karaokePlaybackError }}</p>
-          <button @click="retryKaraokePlayback">重试</button>
+          </Transition>
         </div>
-        <div
-          v-else-if="notice || casting || karaokeMessage || currentDownload.phase === 'failed'"
-          class="panel-status"
-        >
-          <p role="status">
-            {{
-              notice || (casting ? '伴唱仅用于本机播放' : karaokeMessage || currentDownload.message)
-            }}
-          </p>
-        </div>
+        <footer v-if="notice || casting || karaokePlaybackError || karaokeMessage" role="status">
+          <span>{{
+            notice ||
+            (casting
+              ? '伴唱仅用于本机播放'
+              : karaokePlaybackError
+                ? '暂播原声 · ' + karaokePlaybackError
+                : karaokeMessage)
+          }}</span>
+          <button
+            v-if="karaokePlaybackError && !casting && !notice"
+            class="link"
+            @click="retryKaraokePlayback"
+          >
+            重试
+          </button>
+        </footer>
       </section>
     </Transition>
   </Teleport>
@@ -330,268 +409,402 @@ onUnmounted(() => {
 
 <style scoped>
 .karaoke-panel {
+  --accent: color-mix(in srgb, var(--td-brand-color, #28937d) 56%, #163b31);
+  --muted: var(--td-text-color-secondary, #65706f);
+  --line: var(--td-component-stroke, #dde4e1);
+  --soft: var(--td-bg-color-secondarycontainer, #f2f5f3);
   position: fixed;
   z-index: 10002;
-  width: min(354px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
+  width: min(410px, calc(100vw - 24px));
+  padding: 18px;
   box-sizing: border-box;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--td-bg-color-container, #fff);
-  color: var(--td-text-color-primary, #24252a);
-  color-scheme: light;
-  backdrop-filter: blur(28px) saturate(130%);
-  box-shadow: var(--td-shadow-2, 0 10px 36px #0002);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--td-bg-color-container, white);
+  box-shadow:
+    0 12px 44px #111a1a26,
+    0 2px 8px #111a1a12;
+  color: var(--td-text-color-primary, #19211e);
   outline: none;
-  overflow-y: auto;
-  --track: var(--td-bg-color-secondarycontainer, #f2f3f5);
-  --border: var(--td-component-stroke, #e7e7e7);
-  --muted: var(--td-text-color-secondary, #62656c);
-  --accent: var(--td-brand-color, #368bab);
-  --scroll-thumb: rgba(91, 91, 91, 0.3);
-  --scroll-thumb-hover: rgba(91, 91, 91, 0.5);
+  font-size: 13px;
 }
-:global(html[data-theme='dark'] .karaoke-panel) {
+:global(html[data-theme='dark'] .karaoke-panel:not(.glass)) {
+  --accent: color-mix(in srgb, var(--td-brand-color, #68bdac) 72%, #fff);
   color-scheme: dark;
-  --scroll-thumb: rgba(255, 255, 255, 0.3);
-  --scroll-thumb-hover: rgba(255, 255, 255, 0.5);
 }
 .karaoke-panel.glass {
   color-scheme: dark;
+  --accent: #a6e6dd;
+  --muted: #ffffffb5;
+  --line: #ffffff25;
+  --soft: #ffffff0e;
   color: #fff;
-  background: rgba(10, 10, 13, 0.67);
-  box-shadow: 0 10px 32px #0004;
-  --border: rgba(255, 255, 255, 0.14);
-  --track: rgba(255, 255, 255, 0.16);
-  --muted: rgba(255, 255, 255, 0.78);
-  --accent: #84d0e5;
-  --scroll-thumb: rgba(255, 255, 255, 0.3);
-  --scroll-thumb-hover: rgba(255, 255, 255, 0.5);
+  background: #151a1cd9;
+  backdrop-filter: blur(22px);
 }
-.karaoke-panel.expanded {
-  width: min(380px, calc(100vw - 24px));
-}
-.compact-row,
 header,
-.mode,
-.reset,
-.pack,
-.stem {
+nav,
+.section-heading,
+.field b,
+.field small,
+footer,
+.link {
   display: flex;
   align-items: center;
-  gap: 9px;
+}
+header {
+  gap: 10px;
+  flex: none;
+}
+.mic-tile {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.heading {
+  flex: 1;
+  min-width: 0;
+}
+h2,
+h3,
+h4,
+p,
+ul {
+  margin: 0;
+}
+h2 {
+  font-size: 19px;
+  line-height: 1.25;
+}
+h2,
+h3,
+h4,
+.field b {
+  font-weight: 600;
+}
+.heading small {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 500;
+  vertical-align: middle;
+}
+.heading p,
+.model-info p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
 }
 button {
-  cursor: pointer;
+  border: 0;
   color: inherit;
   background: transparent;
-  border: 0;
   font: inherit;
   border-radius: 8px;
-  padding: 5px;
+  cursor: pointer;
+}
+button:not(.switch, [aria-pressed='true']):hover:not(:disabled) {
+  background-color: var(--soft);
 }
 button:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-button:hover:not(:disabled) {
-  background: var(--track);
-}
-button:disabled {
-  opacity: 0.5;
+button:disabled,
+input:disabled {
+  opacity: 0.48;
   cursor: default;
 }
-.mode {
-  flex: none;
-  gap: 3px;
-  font-weight: 600;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.mode i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.32;
-  align-self: flex-start;
-}
-.mode i.on {
-  opacity: 1;
-  background: var(--accent);
-}
-.quick-balance,
-.download-action {
-  flex: 1;
-  min-width: 0;
-}
-.quick-balance {
-  background: var(--track);
-  border-radius: 10px;
-  padding: 5px 10px 4px;
-}
-.balance-labels,
-.field small {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-}
-input[type='range'] {
-  width: 100%;
-  accent-color: var(--accent);
-  height: 14px;
-  margin: 2px 0 0;
-  cursor: pointer;
-}
-.balance-labels {
-  gap: 4px;
-  white-space: nowrap;
-}
 .icon {
-  flex: 0 0 30px;
   display: grid;
   place-items: center;
-  font-size: 18px;
-  width: 30px;
+  width: 28px;
   height: 30px;
 }
-.download-action {
-  background: var(--track);
-  font-size: 13px;
-  padding: 8px;
+.switch {
+  width: 34px;
+  height: 20px;
+  padding: 3px;
+  background: var(--line);
+  border-radius: 12px;
 }
-header {
-  padding-bottom: 8px;
+.switch i {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 3px #0003;
 }
-header strong {
+.switch[aria-checked='true'] {
+  background: var(--accent);
+}
+.switch[aria-checked='true'] i {
+  transform: translateX(14px);
+}
+nav {
+  position: relative;
+  isolation: isolate;
+  gap: 4px;
+  margin: 16px 0 4px;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+nav::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  z-index: -1;
+  width: calc((100% - 10px) / 2);
+  border-radius: 8px;
+  background: var(--td-bg-color-container, white);
+  box-shadow: 0 1px 4px #0001;
+}
+nav.models-tab::before {
+  transform: translateX(calc(100% + 4px));
+}
+nav button {
   flex: 1;
+  padding: 6px;
+  color: var(--muted);
+  font-weight: 600;
 }
-.reset,
-.pack button {
-  font-size: 12px;
+nav button[aria-pressed='true'] {
+  color: var(--accent);
 }
-.advanced-body {
-  max-height: 470px;
+.glass nav::before {
+  background: #ffffff12;
+}
+nav span {
+  font-size: 11px;
+}
+.body {
+  --slide: -7px;
   min-height: 0;
-  overflow: auto;
-  padding: 2px 8px 5px;
-}
-.karaoke-panel,
-.advanced-body {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
+  scrollbar-color: var(--line) transparent;
 }
-.karaoke-panel::-webkit-scrollbar,
-.advanced-body::-webkit-scrollbar {
-  width: 8px;
+.body.models-tab {
+  --slide: 7px;
 }
-.karaoke-panel::-webkit-scrollbar-track,
-.advanced-body::-webkit-scrollbar-track {
-  background: transparent;
+.section-heading {
+  justify-content: space-between;
+  padding: 14px 1px 10px;
+  min-height: 22px;
 }
-.karaoke-panel::-webkit-scrollbar-thumb,
-.advanced-body::-webkit-scrollbar-thumb {
-  background: var(--scroll-thumb);
-  border-radius: 4px;
-}
-.karaoke-panel::-webkit-scrollbar-thumb:hover,
-.advanced-body::-webkit-scrollbar-thumb:hover {
-  background: var(--scroll-thumb-hover);
-}
-.field {
-  display: block;
-  margin: 12px 0 16px;
-}
+h3,
 .field b,
-.pack b {
+.stem {
   font-size: 13px;
 }
-.field input {
-  display: block;
-  margin: 5px 0 0;
-}
-em,
-small {
-  font-style: normal;
-  font-weight: 400;
+.link {
+  gap: 4px;
+  padding: 3px 5px;
+  font-size: 12px;
   color: var(--muted);
 }
+.models {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+.model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+}
+.model.selected {
+  border-color: color-mix(in srgb, var(--accent) 48%, var(--line));
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
 h4 {
-  font-size: 13px;
-  margin: 16px 0 8px;
+  font-size: 14px;
 }
-.stem {
-  margin: 7px 0;
-  font-size: 12px;
-}
-.stem span,
-.stem em {
-  min-width: 34px;
-}
-.stem em {
-  text-align: right;
-}
-.pack {
-  padding: 7px 0;
-  border-top: 1px solid var(--track);
-  gap: 2px;
-}
-.pack div {
-  flex: 1;
-  min-width: 0;
-}
-.pack small {
-  display: block;
+.recommended {
+  display: inline-block;
+  margin-inline-start: 4px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   font-size: 10px;
-  margin-top: 3px;
+  font-weight: 500;
+  vertical-align: middle;
 }
-.panel-status {
+small,
+.model-info small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.model-info small {
+  display: block;
+  margin-top: 5px;
+}
+.model-info i {
+  padding: 0 2px;
+  font-style: normal;
+}
+.actions {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+}
+.action,
+.choose-model {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  padding: 6px 12px;
+  font-weight: 600;
+}
+.in-use {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.progress,
+.error {
+  grid-column: 1 / -1;
+}
+.progress {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 8px;
-  padding: 0 5px;
-  font-size: 11px;
-  color: var(--muted);
 }
-.panel-status p {
-  margin: 0;
+.progress progress {
   flex: 1;
+  width: 0;
+  height: 4px;
+  accent-color: var(--accent);
+}
+.error {
+  color: var(--td-error-color, #c35b54);
+  font-size: 12px;
+}
+.mix-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.field {
+  display: block;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--soft);
+  border-radius: 11px;
+  padding: 12px;
 }
-.panel-status button {
-  flex: none;
+.balance {
+  grid-column: 1 / -1;
+}
+.field b,
+.field small {
+  justify-content: space-between;
+}
+output {
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
+  font-size: 12px;
 }
-@media (max-width: 330px) {
-  .compact-row {
-    gap: 4px;
+input[type='range'] {
+  width: 100%;
+  min-width: 0;
+  margin: 8px 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.stem {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 2px;
+}
+.stem output {
+  text-align: right;
+}
+.choose-model {
+  width: 100%;
+  margin-top: 12px;
+}
+footer {
+  gap: 6px;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 9px;
+  color: var(--muted);
+  font-size: 12px;
+}
+footer span {
+  flex: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  nav::before {
+    transition: transform 200ms cubic-bezier(0.2, 0.75, 0.25, 1);
   }
-  .quick-balance {
-    padding-inline: 5px;
+  nav button,
+  .switch,
+  .model {
+    transition:
+      color 150ms,
+      background-color 150ms,
+      border-color 150ms;
   }
-}
-.karaoke-float-enter-active,
-.karaoke-float-leave-active {
-  transition:
-    opacity 0.14s,
-    transform 0.14s;
-}
-.karaoke-float-enter-from,
-.karaoke-float-leave-to {
-  opacity: 0;
-  transform: translateY(4px);
-}
-@media (prefers-reduced-motion: reduce) {
+  .karaoke-tab-leave-active {
+    transition:
+      opacity 85ms ease-in,
+      transform 85ms ease-in;
+    pointer-events: none;
+  }
+  .karaoke-tab-enter-active {
+    transition:
+      opacity 160ms ease-out,
+      transform 160ms ease-out;
+  }
+  .karaoke-tab-enter-from {
+    opacity: 0;
+    transform: translateX(var(--slide));
+  }
+  .karaoke-tab-leave-to {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--slide)));
+  }
+  .in-use,
+  .model-name {
+    animation: karaoke-selection-in 160ms ease-out;
+  }
+  @keyframes karaoke-selection-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  .switch i,
   .karaoke-float-enter-active,
   .karaoke-float-leave-active {
-    transition: none;
+    transition:
+      transform 0.16s ease,
+      opacity 0.16s ease;
+  }
+  .karaoke-float-enter-from,
+  .karaoke-float-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
   }
 }
 </style>

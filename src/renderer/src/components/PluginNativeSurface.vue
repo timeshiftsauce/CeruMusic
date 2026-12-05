@@ -9,7 +9,7 @@ import {
 import type { PluginNativeSession } from '@common/pluginDrawer'
 import PlaylistGrid from '@renderer/components/Music/PlaylistGrid.vue'
 import { MoreIcon } from 'tdesign-icons-vue-next'
-const props = defineProps<{ session: PluginNativeSession; embedded?: boolean; heading?: string }>()
+const props = defineProps<{ session: PluginNativeSession; embedded?: boolean; heading?: string; retainOnClose?: boolean }>()
 // Views are replaced as immutable snapshots. Keep resource/action data cloneable for Electron IPC.
 const view = shallowRef<NativeView>()
 const loading = ref(false)
@@ -52,7 +52,7 @@ async function run(action: string | undefined, input: any = {}) {
   } catch (reason: any) {
     if (!disposed) error.value = reason.message || '操作失败'
   } finally {
-    pendingActions.value.delete(action)
+    if (!disposed) pendingActions.value.delete(action)
   }
 }
 const cards = (section: NativeViewSection) =>
@@ -69,9 +69,10 @@ onMounted(async () => {
       if (event.closed) {
         disposed = true
         generation++
+        if (props.retainOnClose) return
         view.value = undefined
         error.value = '插件页面已关闭'
-      } else void render()
+      } else if (!disposed) void render()
     }
   })
   try {
@@ -82,7 +83,7 @@ onMounted(async () => {
     )
     if (!disposed) await render()
   } catch (reason: any) {
-    error.value = reason.message
+    if (!disposed) error.value = reason.message
   }
 })
 onBeforeUnmount(() => {

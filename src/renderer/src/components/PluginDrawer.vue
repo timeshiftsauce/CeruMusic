@@ -1,7 +1,10 @@
 <template>
   <component
+    v-if="renderedSession"
     :is="presentation?.kind === 'modal' ? TDialog : TDrawer"
-    :visible="!!session"
+    :key="renderedSession.sessionId"
+    :visible="visible"
+    :inert="!session"
     :header="visibleSession ? visibleSession.title : schemaSession?.schema.root.title"
     :placement="presentation?.kind === 'modal' ? 'center' : presentation?.placement || 'right'"
     :size="size"
@@ -10,10 +13,12 @@
     :z-index="1600"
     :close-on-overlay-click="true"
     :close-btn="true"
-    :destroy-on-close="true"
+    :destroy-on-close="presentation?.kind !== 'modal'"
     :footer="visibleSession ? false : undefined"
     :drawer-class-name="
-      session?.kind === 'web' ? 'plugin-native-drawer plugin-web-drawer' : 'plugin-native-drawer'
+      renderedSession.kind === 'web'
+        ? 'plugin-native-drawer plugin-web-drawer'
+        : 'plugin-native-drawer'
     "
     :style="
       presentation?.kind === 'modal'
@@ -21,23 +26,27 @@
         : { top: `${topInset}px`, height: `calc(100% - ${topInset}px)` }
     "
     attach="body"
+    :on-closed="releaseAfterClose"
     @close="$emit('close')"
   >
     <PluginViewSurface
-      v-if="session?.kind === 'web'"
-      :key="session.sessionId"
-      :session="session"
-      @resize="contentHeight = $event"
+      v-if="renderedSession.kind === 'web'"
+      :session="renderedSession"
+      retain-on-close
+      :onVnodeUnmounted="releaseAfterClose"
+      @resize="session && (contentHeight = $event)"
     />
     <PluginNativeSurface
-      v-else-if="session?.kind === 'native'"
-      :key="session.sessionId"
-      :session="session"
+      v-else-if="renderedSession.kind === 'native'"
+      :session="renderedSession"
+      retain-on-close
+      :onVnodeUnmounted="releaseAfterClose"
     />
     <form
       v-else-if="schemaSession"
       :id="formId"
       class="plugin-drawer-form"
+      :onVnodeUnmounted="releaseAfterClose"
       @submit.prevent="run(-1)"
     >
       <template v-for="(field, index) in schemaSession.schema.root.children" :key="index">
@@ -108,7 +117,7 @@
 
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import {
   Drawer as TDrawer,
   Dialog as TDialog,
@@ -124,12 +133,51 @@ import PluginViewSurface from './PluginViewSurface.vue'
 import PluginNativeSurface from './PluginNativeSurface.vue'
 
 const props = defineProps<{ session: PluginDrawerSession | null }>()
+const renderedSession = shallowRef<PluginDrawerSession | null>(null)
+const visible = ref(false)
+watch(
+  () => props.session,
+  async (session, _previous, onCleanup) => {
+    if (!session) {
+      if (!visible.value) {
+        renderedSession.value = null
+        return
+      }
+      // Drawer schedules opening on the next task. A same-turn close must run after it.
+      const timer = window.setTimeout(() => {
+        visible.value = false
+      }, 0)
+      onCleanup(() => window.clearTimeout(timer))
+      return
+    }
+    const opening = renderedSession.value?.sessionId !== session.sessionId
+    renderedSession.value = session
+    if (opening && 'presentation' in session && session.presentation.kind === 'modal') {
+      // Dialog registers Escape and scroll locking when visible changes after mount.
+      visible.value = false
+      await nextTick()
+    }
+    if (props.session?.sessionId === session.sessionId) visible.value = true
+  },
+  { immediate: true }
+)
+// Dialog emits closed after leaving. Drawer unmounts its body after the slide finishes.
+const releaseAfterClose = computed(() => {
+  const id = renderedSession.value?.sessionId
+  return () => {
+    if (!props.session && renderedSession.value?.sessionId === id) renderedSession.value = null
+  }
+})
 const visibleSession = computed(() =>
-  props.session?.kind === 'web' || props.session?.kind === 'native' ? props.session : null
+  renderedSession.value?.kind === 'web' || renderedSession.value?.kind === 'native'
+    ? renderedSession.value
+    : null
 )
 const schemaSession = computed(() =>
-  props.session && props.session.kind !== 'web' && props.session.kind !== 'native'
-    ? props.session
+  renderedSession.value &&
+  renderedSession.value.kind !== 'web' &&
+  renderedSession.value.kind !== 'native'
+    ? renderedSession.value
     : null
 )
 const emit = defineEmits<{
@@ -177,7 +225,7 @@ onBeforeUnmount(() => {
   treeObserver?.disconnect()
   window.removeEventListener('resize', measureTitlebars)
 })
-const formId = computed(() => 'plugin-drawer-' + (props.session?.sessionId || 'closed'))
+const formId = computed(() => 'plugin-drawer-' + renderedSession.value?.sessionId)
 const presentation = computed(
   () => visibleSession.value?.presentation || schemaSession.value?.schema.presentation
 )
@@ -200,9 +248,10 @@ function resetDraft() {
   draft.value = next
 }
 watch(
-  () => props.session?.sessionId,
+  () => renderedSession.value?.sessionId,
   () => {
-    resetDraft()
+    if (schemaSession.value) resetDraft()
+    else draft.value = {}
     error.value = ''
     busy.value = false
     contentHeight.value = 360
@@ -212,7 +261,7 @@ watch(
 
 async function run(index: number) {
   const session = schemaSession.value
-  if (!session || busy.value) return
+  if (!props.session || !session || busy.value) return
   busy.value = true
   error.value = ''
   const values = { ...draft.value }

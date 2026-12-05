@@ -66,7 +66,10 @@ export async function createSeparator(pack: KaraokePack, directory: string) {
       })
     )
   }
-  const mdx = pack.id === 'karaoke-duo'
+  const { inference } = pack
+  const mdx = inference.type === 'mdx-vocals'
+  const vocalGain = mdx ? inference.gain : 1
+  const magnitude = inference.type === 'spleeter-magnitude'
   const size = mdx ? 6144 : 4096,
     bins = mdx ? 2048 : 1024,
     steps = mdx ? 256 : 512
@@ -101,7 +104,9 @@ export async function createSeparator(pack: KaraokePack, directory: string) {
         }
       }
     }
-    const tensor = new ort.Tensor('float32', input, mdx ? [1, 4, bins, steps] : [1, 2, steps, bins])
+    // Magnitude exports put stereo before the split axis. The five-stem logit export is NCHW.
+    const shape = mdx ? [1, 4, bins, steps] : magnitude ? [2, 1, steps, bins] : [1, 2, steps, bins]
+    const tensor = new ort.Tensor('float32', input, shape)
     const outputs: Float32Array[] = []
     for (const session of sessions) {
       const result = await session.run({ [session.inputNames[0]]: tensor })
@@ -117,14 +122,17 @@ export async function createSeparator(pack: KaraokePack, directory: string) {
       for (let c = 0; c < 2; c++) {
         const original = spectra[c][t]
         if (!mdx) {
-          // Joint softmax followed by Spleeter's squared ratio mask is softmax(2 * logits).
+          // Normalize magnitude estimates by squared power. For the logit export
+          // the equivalent ratio is a numerically stable softmax(2 * logits).
           for (let f = 0; f < bins; f++) {
             const j = (c * steps + t) * bins + f
             let max = -Infinity,
               sum = 0
-            for (const values of outputs) max = Math.max(max, values[j])
+            if (!magnitude) for (const values of outputs) max = Math.max(max, values[j])
             for (const values of outputs) {
-              values[j] = Math.exp(2 * (values[j] - max))
+              values[j] = magnitude
+                ? values[j] ** 2 + 1e-10 / outputs.length
+                : Math.exp(2 * (values[j] - max))
               sum += values[j]
             }
             for (const values of outputs) values[j] /= sum
@@ -165,7 +173,10 @@ export async function createSeparator(pack: KaraokePack, directory: string) {
     for (let c = 0; c < 2; c++)
       for (let i = 0; i < length; i++) {
         for (let stem = 0; stem < outputs.length; stem++) stems[stem][c][i] /= norm[i] || 1
-        if (mdx) stems[1][c][i] = samples[c][i] - stems[0][c][i]
+        if (mdx) {
+          stems[0][c][i] *= vocalGain
+          stems[1][c][i] = samples[c][i] - stems[0][c][i]
+        }
       }
     return { sampleRate: 44100, stems }
   }

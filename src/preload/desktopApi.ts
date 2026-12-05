@@ -100,6 +100,12 @@ export const desktopApi = {
   },
   //音源插件
   plugins: {
+    marketState: (refresh = false) => ipcRenderer.invoke('plugin:market-state', refresh),
+    marketReadme: (value: Pick<import('@common/pluginMarket').MarketEntry, 'id' | 'apiVersion' | 'sha256'>) => ipcRenderer.invoke('plugin:market-readme', value),
+    marketPreferences: (value: import('@common/pluginMarket').MarketPreferences) => ipcRenderer.invoke('plugin:market-preferences', value),
+    marketPreview: (key: string, value: import('@common/pluginMarket').MarketInstall) => ipcRenderer.invoke('plugin:market-preview', key, value),
+    marketDismiss: (key: string) => ipcRenderer.invoke('plugin:market-dismiss', key),
+    marketInstall: (key: string) => ipcRenderer.invoke('plugin:market-install', key),
     accountConnections: (pluginId:string,itemId:string,validate?:boolean) => ipcRenderer.invoke('plugin:account-connections',pluginId,itemId,validate),
     accountLikes: (pluginId:string,itemId:string,connection:string,enabled:boolean,ref?:import('@shiqianjiang/ceru-plugin-sdk').ResourceRef)=>ipcRenderer.invoke('plugin:account-likes',pluginId,itemId,connection,enabled,ref),
     accountCollection: (pluginId:string,itemId:string,capability:import('@shiqianjiang/ceru-plugin-sdk').AccountListCapability,connection:string,cursor?:string)=>ipcRenderer.invoke('plugin:account-collection',pluginId,itemId,capability,connection,cursor),

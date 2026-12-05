@@ -516,7 +516,10 @@
         v-model:visible="permissionsDialogVisible"
         :close-btn="true"
         attach="body"
-        width="560px"
+        dialog-class-name="ceru-permission-dialog"
+        placement="center"
+        width="min(560px, calc(100vw - 32px))"
+        :prevent-scroll-through="true"
         :on-confirm="savePluginPermissionGrants"
         confirm-btn="保存授权"
         cancel-btn="取消"
@@ -530,6 +533,7 @@
                 <p class="permission-reason">{{ group.description }}</p>
               </div>
               <t-switch
+                :aria-label="group.title"
                 :value="group.keys.every((key) => permissionSelection.includes(key))"
                 @change="(value) => togglePermissionGroup(group.keys, Boolean(value))"
               />
@@ -557,6 +561,7 @@
 import { pluginInstallErrorMessage } from '@renderer/services/pluginInstallError'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import PluginManagerSettings from './PluginManagerSettings.vue'
+import './pluginPermissionDialog.css'
 import PluginHookActivity from './PluginHookActivity.vue'
 import { pausedSlotPlugins } from '@renderer/services/pluginSlotPolicy'
 import { ref, onMounted, onBeforeUnmount, onActivated, onDeactivated, nextTick, toRaw, computed } from 'vue'

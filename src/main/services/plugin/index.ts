@@ -378,13 +378,16 @@ const pluginService = {
     }
   },
 
-  async addPlugin(pluginCode: string, pluginName: string, targetPluginId?: string) {
+  async addPlugin(pluginCode: string, pluginName: string, targetPluginId?: string, beforeApply?: (current?: PluginDescriptor) => void) {
     const parsed = readInstalledArtifact(pluginCode)
     await this.initializePlugins()
     const id = parsed.header.manifest.id
     const owner = [...installedPlugins.values()].find(item => !item.broken && item.descriptor?.id === id)?.pluginId
-    return transitionPlugin(owner ?? createHash('sha256').update(id).digest('hex').slice(0,32), () =>
-      pluginService.applyPluginFile(pluginCode, parsed, pluginName, targetPluginId))
+    const key = owner ?? createHash('sha256').update(id).digest('hex').slice(0,32)
+    return transitionPlugin(key, () => {
+      beforeApply?.(installedPlugins.get(key)?.descriptor)
+      return pluginService.applyPluginFile(pluginCode, parsed, pluginName, targetPluginId)
+    })
   },
   async applyPluginFile(pluginCode: string, parsed: ReturnType<typeof readInstalledArtifact>, _pluginName: string, targetPluginId?: string) {
     try {

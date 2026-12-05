@@ -191,6 +191,12 @@ interface CustomAPI {
 
   // 插件管理API
   plugins: {
+    marketState: (refresh?: boolean) => Promise<import('@common/pluginMarket').MarketState>
+    marketReadme: (value: Pick<import('@common/pluginMarket').MarketEntry, 'id' | 'apiVersion' | 'sha256'>) => Promise<string>
+    marketPreferences: (value: import('@common/pluginMarket').MarketPreferences) => Promise<import('@common/pluginMarket').MarketState>
+    marketPreview: (key: string, value: import('@common/pluginMarket').MarketInstall) => Promise<import('@common/pluginMarket').MarketReview>
+    marketDismiss: (key: string) => Promise<void>
+    marketInstall: (key: string) => Promise<void>
     accountConnections: (pluginId:string,itemId:string,validate?:boolean) => Promise<{active:string|null;rows:{id:string;expired?:boolean;syncLikes?:boolean;summary:import('@shiqianjiang/ceru-plugin-sdk').AccountSummary}[]}>
     accountLikes:(pluginId:string,itemId:string,connection:string,enabled:boolean,ref?:import('@shiqianjiang/ceru-plugin-sdk').ResourceRef)=>Promise<void>
     accountCollection: (pluginId:string,itemId:string,capability:import('@shiqianjiang/ceru-plugin-sdk').AccountListCapability,connection:string,cursor?:string)=>Promise<import('@shiqianjiang/ceru-plugin-sdk').Page<import('@shiqianjiang/ceru-plugin-sdk').ContentEntity>>

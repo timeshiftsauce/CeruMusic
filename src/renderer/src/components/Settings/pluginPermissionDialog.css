@@ -1,0 +1,141 @@
+.t-dialog.ceru-permission-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: min(760px, calc(100dvh - 48px));
+  overflow: hidden;
+  border-radius: 16px;
+}
+.ceru-permission-dialog > .t-dialog__header,
+.ceru-permission-dialog > .t-dialog__footer {
+  flex: none;
+}
+.ceru-permission-dialog > .t-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--td-scrollbar-color) transparent;
+}
+.ceru-permission-dialog .t-dialog__footer {
+  border-top: 1px solid var(--td-component-border);
+}
+.ceru-permission-dialog .t-dialog__header-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 520px) {
+  .t-dialog.ceru-permission-dialog {
+    max-height: calc(100dvh - 20px);
+    padding-block: 12px;
+  }
+}
+
+.t-dialog__position:has(.ceru-permission-dialog) {
+  padding-block: 12px;
+}
+.t-dialog__wrap:has(.ceru-permission-dialog) {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.t-dialog.market-review-dialog {
+  padding: 0;
+  height: min(760px, calc(100dvh - 56px));
+  max-height: calc(100dvh - 24px);
+}
+.market-review-dialog > .t-dialog__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 18px 24px;
+  background: var(--td-bg-color-container);
+  border-bottom: 1px solid var(--td-component-border);
+}
+.market-review-dialog > .t-dialog__body {
+  flex: 1;
+  padding: 0;
+  overflow: hidden;
+}
+.market-review-dialog > .t-dialog__footer {
+  padding: 12px 20px;
+  box-sizing: border-box;
+}
+@media (max-height: 540px) {
+  .t-dialog.market-review-dialog {
+    height: calc(100dvh - 24px);
+  }
+  .market-review-dialog > .t-dialog__header {
+    padding-block: 10px;
+  }
+}
+
+.market-review-dialog.t-dialog {
+  border: 1px solid color-mix(in srgb, var(--td-component-border) 80%, transparent);
+  border-radius: 20px;
+  background: var(--td-bg-color-container);
+  box-shadow:
+    0 24px 80px #0f243537,
+    0 4px 16px #0f243518;
+}
+.market-review-dialog > .t-dialog__header {
+  isolation: isolate;
+  overflow: hidden;
+  padding: 20px clamp(20px, 3vw, 34px);
+  background: linear-gradient(
+    112deg,
+    color-mix(in srgb, #3e9e92 12%, var(--td-bg-color-container)),
+    var(--td-bg-color-container) 68%
+  );
+}
+.market-review-dialog > .t-dialog__header::before {
+  content: '';
+  z-index: -1;
+  position: absolute;
+  pointer-events: none;
+  right: 48px;
+  top: -102px;
+  width: 215px;
+  height: 215px;
+  opacity: 0.19;
+  border-radius: 50%;
+  border: 1px solid #4e958c;
+  box-shadow:
+    0 0 0 8px transparent,
+    0 0 0 9px #58998f,
+    0 0 0 20px transparent,
+    0 0 0 21px #76a7a1,
+    0 0 0 32px transparent,
+    0 0 0 33px #92b5af;
+}
+.market-review-dialog .t-dialog__close {
+  border-radius: 50%;
+  background: var(--td-bg-color-secondarycontainer);
+  flex: none;
+}
+.market-review-dialog > .t-dialog__footer {
+  background: var(--td-bg-color-container);
+  padding: 14px 24px;
+}
+.market-review-dialog .t-dialog__footer .t-button {
+  border-radius: 8px;
+  min-width: 72px;
+  margin-left: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .market-content-enter-active {
+    transition:
+      opacity 200ms ease,
+      transform 230ms cubic-bezier(0.23, 0.82, 0.24, 1);
+  }
+  .market-content-leave-active {
+    transition: opacity 90ms ease-out;
+  }
+  .market-content-enter-from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  .market-content-leave-to {
+    opacity: 0;
+  }
+}

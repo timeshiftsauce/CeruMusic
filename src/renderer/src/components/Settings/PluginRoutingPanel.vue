@@ -3,29 +3,52 @@
     <div class="routing-intro">
       <div>
         <slot name="navigation"><h3>能力分配</h3></slot>
-        <p>按平台分配能力，并查看已启用插件提供的界面与服务。</p>
+        <p>按平台选择功能提供方，查看 {{ enabledPlugins.length }} 个已启用插件的扩展。</p>
       </div>
-      <span class="routing-count">{{ enabledPlugins.length }} 个插件可用</span>
+      <t-input
+        v-if="enabledPlugins.length"
+        v-model="search"
+        class="routing-search"
+        clearable
+        placeholder="搜索功能、平台或插件"
+        aria-label="搜索功能、平台或插件"
+      >
+        <template #prefix-icon><t-icon name="search" /></template>
+      </t-input>
     </div>
 
     <div v-if="!rows.length && !uiGroups.length" class="routing-empty">
-      启用插件后可查看其功能与界面服务。
+      {{
+        enabledPlugins.length
+          ? '已启用的插件暂未提供可展示的功能。'
+          : '启用插件后，即可在这里分配功能和查看扩展。'
+      }}
+    </div>
+    <div
+      v-else-if="!visiblePlatforms.length && !visibleContributions.length"
+      class="routing-empty"
+      role="status"
+    >
+      没有找到与“{{ search.trim() }}”相关的功能
+      <t-button variant="text" theme="primary" @click="search = ''">清除搜索</t-button>
     </div>
     <div v-else class="routing-layout">
-      <aside class="routing-nav">
+      <aside class="routing-nav" aria-label="能力分类">
+        <p v-if="visiblePlatforms.length" class="nav-heading">音乐平台</p>
         <button
-          v-for="group in groupedRows"
-          :key="group.source"
+          v-for="group in visiblePlatforms"
+          :key="group.key"
           type="button"
-          :class="{ active: activeSource === group.source }"
-          :aria-pressed="activeSource === group.source"
-          @click="selectSource(group.source)"
+          :class="{ active: activeSource === group.key }"
+          :aria-pressed="activeSource === group.key"
+          @click="selectSource(group.key)"
         >
           <span>{{ group.name }}</span
           ><small>{{ group.rows.length }}</small>
         </button>
+        <p v-if="visibleContributions.length" class="nav-heading">插件扩展</p>
         <button
-          v-for="group in uiGroups"
+          v-for="group in visibleContributions"
           :key="group.key"
           type="button"
           :class="{ active: activeSource === group.key }"
@@ -40,7 +63,6 @@
         <div class="routing-group-title">
           <strong>{{ selectedUIGroup?.name || selectedGroup?.name }}</strong>
           <span>{{ selectedUIGroup?.rows.length ?? selectedGroup?.rows.length }} 项功能</span>
-          <small v-if="selectedUIGroup" class="routing-group-hint">界面与服务清单</small>
         </div>
         <div
           ref="rowsViewport"
@@ -63,7 +85,9 @@
                 @change="(value) => changeCapability(row, String(value || ''))"
               />
               <div v-else class="routing-provider">
-                <span>{{ row.implementations.map((item) => item.descriptor.name).join('、') }}</span>
+                <span>{{
+                  row.implementations.map((item) => item.descriptor.name).join('、')
+                }}</span>
                 <small>已注册 · 当前未接入统一分配</small>
               </div>
             </div>
@@ -84,7 +108,7 @@
               <div v-else class="routing-provider">
                 <span>{{ row.implementations[0].descriptor.name }}</span>
                 <small>
-                  {{ row.status }} · {{ row.selectable ? '仅此插件提供' : '由所属插件提供' }}
+                  {{ row.status }}
                 </small>
               </div>
             </div>
@@ -106,7 +130,11 @@ import {
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import { describePluginCapability } from '@renderer/utils/pluginCapabilityLabels'
 import { isRoutablePluginCapability } from '@common/pluginCapabilities'
-import { getPluginContributionGroups } from '@renderer/utils/pluginContributionCatalog'
+import {
+  getPluginContributionGroups,
+  type CatalogPlugin,
+  type ContributionRow
+} from '@renderer/utils/pluginContributionCatalog'
 
 const store = LocalUserDetailStore()
 const enabledPlugins = activePluginContributions
@@ -119,7 +147,7 @@ interface Row {
   label: string
   description: string
   selectable: boolean
-  implementations: any[]
+  implementations: CatalogPlugin[]
 }
 
 const rows = computed<Row[]>(() => {
@@ -136,7 +164,7 @@ const rows = computed<Row[]>(() => {
           .map((action: string) => `action:${action}`)
           .filter(isRoutablePluginCapability)
       ]
-      for (const capability of capabilities) {
+      for (const capability of new Set(capabilities)) {
         const key = `${source}:${capability}`
         const { label, description } = describePluginCapability(capability, plugin.descriptor)
         const row: Row = byKey.get(key) ?? {
@@ -156,14 +184,16 @@ const rows = computed<Row[]>(() => {
   return [...byKey.values()]
 })
 
+type RowGroup<T> = { key: string; name: string; rows: T[] }
+
 const groupedRows = computed(() => {
-  const result = new Map<string, { source: string; name: string; rows: Row[] }>()
+  const result = new Map<string, RowGroup<Row>>()
   for (const row of rows.value) {
     const provider = row.implementations[0]?.descriptor.providers?.find(
       (item: any) => item.id === row.source
     )
-    const group: { source: string; name: string; rows: Row[] } = result.get(row.source) ?? {
-      source: row.source,
+    const group: RowGroup<Row> = result.get(row.source) ?? {
+      key: 'platform:' + row.source,
       name: provider?.name || row.source,
       rows: []
     }
@@ -172,6 +202,35 @@ const groupedRows = computed(() => {
   }
   return [...result.values()]
 })
+const search = ref('')
+const query = computed(() => search.value.trim().toLowerCase())
+type SearchableRow = Pick<Row, 'label' | 'description' | 'implementations'> & {
+  capability?: string
+  source?: string
+  status?: string
+  declarations?: { id: string }[]
+}
+function matchingGroups<T extends SearchableRow>(groups: RowGroup<T>[]) {
+  const term = query.value
+  if (!term) return groups
+  return groups.flatMap((group) => {
+    if (group.name.toLowerCase().includes(term)) return [group]
+    const rows = group.rows.filter((row) =>
+      [
+        row.label,
+        row.description,
+        row.capability,
+        row.source,
+        row.status,
+        ...row.implementations.flatMap((plugin) => [plugin.descriptor.name, plugin.descriptor.id]),
+        ...(row.declarations ?? []).map((declaration) => declaration.id)
+      ].some((value) => value?.toLowerCase().includes(term))
+    )
+    return rows.length ? [{ ...group, rows }] : []
+  })
+}
+const visiblePlatforms = computed(() => matchingGroups(groupedRows.value))
+const visibleContributions = computed(() => matchingGroups(uiGroups.value))
 const activeSource = ref('')
 const rowsViewport = ref<HTMLElement>()
 const sourceScroll = new Map<string, number>()
@@ -198,21 +257,21 @@ async function selectSource(source: string) {
   rowsActive = true
 }
 watch(
-  [groupedRows, uiGroups],
+  [visiblePlatforms, visibleContributions],
   ([groups, interfaces]) => {
     if (
-      !groups.some((group) => group.source === activeSource.value) &&
+      !groups.some((group) => group.key === activeSource.value) &&
       !interfaces.some((group) => group.key === activeSource.value)
     )
-      activeSource.value = groups[0]?.source || interfaces[0]?.key || ''
+      activeSource.value = groups[0]?.key || interfaces[0]?.key || ''
   },
   { immediate: true }
 )
 const selectedGroup = computed(() =>
-  groupedRows.value.find((group) => group.source === activeSource.value)
+  visiblePlatforms.value.find((group) => group.key === activeSource.value)
 )
 const selectedUIGroup = computed(() =>
-  uiGroups.value.find((group) => group.key === activeSource.value)
+  visibleContributions.value.find((group) => group.key === activeSource.value)
 )
 
 const options = (row: Row) => {
@@ -240,12 +299,12 @@ async function changeCapability(row: Row, pluginId: string) {
   }
 }
 
-const uiOptions = (row: any) => [
+const uiOptions = (row: ContributionRow) => [
   { label: `自动（${row.implementations[0].descriptor.name}）`, value: '' },
-  ...row.implementations.map((item: any) => ({ label: item.descriptor.name, value: item.pluginId }))
+  ...row.implementations.map((item) => ({ label: item.descriptor.name, value: item.pluginId }))
 ]
-const uiSelection = (row: any) => store.userInfo.uiPluginMap?.[row.key] || ''
-function changeUI(row: any, pluginId: string) {
+const uiSelection = (row: ContributionRow) => store.userInfo.uiPluginMap?.[row.key] || ''
+function changeUI(row: ContributionRow, pluginId: string) {
   selectUIImplementation(row.key, pluginId || null)
 }
 </script>
@@ -340,11 +399,13 @@ function changeUI(row: any, pluginId: string) {
   overflow: hidden;
   min-height: 0;
 }
-.routing-count {
-  font-size: 12px;
+.routing-search {
+  width: min(100%, 228px);
+}
+.nav-heading {
+  margin: 8px 10px 2px;
+  font: var(--td-font-body-small);
   color: var(--td-text-color-secondary);
-  white-space: nowrap;
-  margin-left: 12px;
 }
 .routing-rows {
   flex: 1;
@@ -365,11 +426,6 @@ function changeUI(row: any, pluginId: string) {
     color: var(--td-text-color-placeholder);
     font-size: 12px;
   }
-}
-.routing-group-hint {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--td-text-color-secondary);
 }
 .routing-row {
   display: grid;
@@ -396,12 +452,14 @@ function changeUI(row: any, pluginId: string) {
   width: 100%;
 }
 .routing-provider {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 3px;
   padding: 0 10px;
   small {
-    color: var(--td-text-color-placeholder);
+    color: var(--td-text-color-secondary);
   }
 }
 @container plugin-routing (max-width: 720px) {
@@ -413,14 +471,26 @@ function changeUI(row: any, pluginId: string) {
     display: flex;
     overflow-x: auto;
     overflow-y: hidden;
+    .nav-heading {
+      display: none;
+    }
     button {
       flex-shrink: 0;
       gap: 12px;
     }
   }
   .routing-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
+  }
+  .routing-provider {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    padding: 0;
+    color: var(--td-text-color-secondary);
+    font-size: 13px;
   }
 }
 @media (max-width: 720px) {

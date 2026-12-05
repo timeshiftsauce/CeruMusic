@@ -2,7 +2,7 @@
   <div class="plugin-component-surface" :data-component-instance="session.sessionId">
     <div ref="host" class="component-root" />
     <p v-if="failure" class="component-error" role="alert">{{ failure }}</p>
-    <p v-else-if="stopped" class="component-error" role="status">插件页面已关闭</p>
+    <p v-else-if="stopped && !retainOnClose" class="component-error" role="status">插件页面已关闭</p>
   </div>
 </template>
 
@@ -23,7 +23,7 @@ import { skinSimulatorKey } from '@renderer/plugin/skinSimulator'
 import { regionTrackIdentity } from '@renderer/plugin/regionTrack'
 import { regionClock } from '@renderer/plugin/regionClock'
 
-const props = defineProps<{ session: PluginWebDrawerSession; regionData?: Record<string, any>; positionMs?: number; playing?: boolean; skipEntryMotion?: boolean }>()
+const props = defineProps<{ session: PluginWebDrawerSession; regionData?: Record<string, any>; positionMs?: number; playing?: boolean; skipEntryMotion?: boolean; retainOnClose?: boolean }>()
 const emit = defineEmits<{ resize: [height: number]; mounted: [elapsed: number]; failed: [message: string]; health: [state: 'warning' | 'recovered' | 'fallback'] }>()
 const host = vue.ref<HTMLElement>()
 const failure = vue.ref(''), stopped = vue.ref(false)
@@ -58,7 +58,7 @@ function dispose() {
   cleanups.clear(); overlayHost?.remove(); root?.replaceChildren()
 }
 function failed(error: unknown) {
-  if (disposed) return
+  if (disposed || stopped.value) return
   failure.value = String(error instanceof Error ? error.message : error).slice(0, 500)
   emit('failed', failure.value); dispose()
 }
@@ -172,6 +172,14 @@ vue.onMounted(async () => {
     })
     observer.observe(host.value); clean(() => observer.disconnect())
     state.value = freezeJson(structuredClone(vue.toRaw(props.session.state)))
+    clean(desktopBridge.api.plugins.onSurfaceState(event => {
+      if (event.pluginId !== props.session.pluginId || event.sessionId !== props.session.sessionId) return
+      if (event.closed) {
+        stopped.value = true
+        if (!props.retainOnClose) dispose()
+        else overlayHost?.setAttribute('inert', '')
+      } else if (!stopped.value) state.value = freezeJson(structuredClone(vue.toRaw(event.state ?? {})))
+    }))
     const region = createRegion()
     const icons = (props.session.init.catalog as any)?.icons ?? {}
     const iconUrl = (name: string) => {
@@ -179,7 +187,7 @@ vue.onMounted(async () => {
       return typeof value === 'string' ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(value) : ''
     }
     const invoke: ViewBridge['invoke'] = async (action, input) => {
-      if (disposed || calls >= 32 || JSON.stringify(input ?? {}).length > 128 * 1024) throw Error('插件页面请求无效或过于频繁')
+      if (disposed || stopped.value || calls >= 32 || JSON.stringify(input ?? {}).length > 128 * 1024) throw Error('插件页面请求无效或过于频繁')
       calls++
       try {
         const value = await desktopBridge.api.plugins.surfaceAction(props.session.pluginId, props.session.surfaceId, props.session.sessionId, action, input ?? {})
@@ -201,23 +209,18 @@ vue.onMounted(async () => {
     let factory: (deps: unknown) => ViewEntry
     try { factory = (await import(/* @vite-ignore */ url)).default }
     finally { URL.revokeObjectURL(url) }
-    if (disposed) return
+    if (disposed || stopped.value) return
     const began = performance.now()
     const entry = factory({ vue, tdesign: { ...tdesign, Dialog: sdk.ViewDialog }, sdk })
     const cleanup = await entry(bridge)
     if (cleanup) clean(cleanup)
-    if (disposed) return
+    if (disposed || stopped.value) return
     if (region) transitionRunner = createRegionTransition(root, entry)
     mounted = true; frames?.wake()
     emit('mounted', performance.now() - began)
     if (!props.skipEntryMotion) void transition('onEnter', 'skin').catch(failed)
-    clean(desktopBridge.api.plugins.onSurfaceState(event => {
-      if (event.pluginId !== props.session.pluginId || event.sessionId !== props.session.sessionId) return
-      if (event.closed) { stopped.value = true; dispose() }
-      else state.value = freezeJson(structuredClone(vue.toRaw(event.state ?? {})))
-    }))
     const ready = await desktopBridge.api.plugins.surfaceReady(props.session.pluginId, props.session.surfaceId, props.session.sessionId)
-    if (!disposed) state.value = freezeJson(structuredClone(vue.toRaw(ready)))
+    if (!disposed && !stopped.value) state.value = freezeJson(structuredClone(vue.toRaw(ready)))
   } catch (error) { failed(error) }
 })
 vue.onBeforeUnmount(dispose)
