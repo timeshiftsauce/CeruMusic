@@ -19,6 +19,9 @@ hero:
     - theme: alt
       text: 开发插件 v3
       link: /guide/plugins/v3/
+    - theme: alt
+      text: AI Skill 安装与使用
+      link: /guide/plugins/v3/ai-development#skill-prompts
 
 features:
   - title: 多平台支持

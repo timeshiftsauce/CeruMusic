@@ -2,11 +2,33 @@
 
 一个跨平台的音乐播放器应用，支持基于合规插件获取公开音乐信息与播放功能。
 
+## 安装和使用澜音插件开发 Skill（可复制提示词）
+
+先用 Codex 或 Claude Code 打开自己的插件工作目录（可以是空目录）。下面两段分别粘贴到助手对话框。安装需要 Node.js 22.12 或以上、npm 和网络连接。
+
+**① 安装提示词**　发给当前助手，让它执行安装并检查文件。
+
+```text
+请在当前工作目录为你自己安装澜音插件开发技能 cerumusic-plugin-dev，安装范围选当前项目。
+如果你是 Codex，执行下面这条命令。如果你是 Claude Code，把命令里的 --agent codex 换成 --agent claude-code 再执行。
+npx --yes skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex -y
+安装后，打开已安装的 SKILL.md，告诉我实际路径，并确认同目录下有 references/ 和 examples/。
+```
+
+**② 使用提示词**　在同一目录新开一个助手会话，粘贴下面这段。已有明确需求时，把第二行换成你的需求。
+
+```text
+使用当前项目的 cerumusic-plugin-dev 技能，带我从零做一个澜音 v3 插件。
+先问我想做什么插件、用户会在澜音哪里操作，以及我希望看到什么结果。等我回答后再选模板。
+跟我确定一个能在桌面验证的例子，然后实现、测试、构建并校验，给我生成的 JS 路径和试用步骤。
+如果我需要上线，再按我选的渠道发布，并验证用户实际下载到的文件。
+```
+
+想先跟做一个可以搜索的本地曲库，可以复制后文的具体需求。[音源示例与桌面验收](#用-ai-开发澜音插件) · [在线安装与使用教程](https://ceru.docs.shiqianjiang.cn/guide/plugins/v3/ai-development.html#skill-prompts)
+
 ## 项目简介
 
 Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工具，**仅提供插件运行框架与播放功能**，不直接存储、提供任何音乐源文件。用户需通过自行选择、安装合规插件获取音乐相关数据，项目旨在为开发者提供桌面应用技术实践与学习案例，为用户提供合规的音乐播放工具框架。
-
-想用自然语言给澜音写插件？可以在自己的工程里安装澜音 CLI 提供的开发技能。[用 AI 开发澜音插件](#用-ai-开发澜音插件)
 
 <img src="assets/image-20251003173109619.png" alt="image-20251003173109619" style="zoom:33%;" />
 
