@@ -60,6 +60,7 @@ import {
   playPrevious,
   updatePlayMode,
   togglePlayPause,
+  replacePlaybackQuality,
   isLoadingSong,
   setVolume,
   seekTo,
@@ -95,7 +96,6 @@ import ListenTogetherEntryDialog from '@renderer/components/ListenTogether/Liste
 import { useListenTogetherStore } from '@renderer/store/ListenTogether'
 import { useLyricExtrasStore } from '@renderer/store/LyricExtras'
 import { getSongRealUrl } from '@renderer/utils/playlist/playlistManager'
-import { waitForAudioReady } from '@renderer/utils/audio/audioHelpers'
 
 const dlnaStore = useDlnaStore()
 const controlAudio = ControlAudioStore()
@@ -812,11 +812,6 @@ const switchQuality = async (quality: string) => {
   if (!quality || quality === currentQuality.value) return
   if (!canSwitchQuality.value) return
 
-  if (dlnaStore.currentDevice) {
-    MessagePlugin.warning('投屏模式下暂不支持切换音质')
-    return
-  }
-
   const src = (songInfo.value as any).source
   const currentSong = restoredSong(list.value, userInfo.value, songInfo.value)
   if (!currentSong) {
@@ -828,14 +823,10 @@ const switchQuality = async (quality: string) => {
   // 取消可能正在进行的无感过渡，避免新旧 URL 抢占
   crossfadeManager.cancel()
 
-  const savedTime = Audio.value.currentTime || Audio.value.audio?.currentTime || 0
-  const wasPlaying = Audio.value.isPlay && !!Audio.value.audio && !Audio.value.audio.paused
-
-  if (!userInfo.value.sourceQualityMap) userInfo.value.sourceQualityMap = {}
-  userInfo.value.sourceQualityMap[src] = quality
-  if (userInfo.value.selectSources === src) {
-    userInfo.value.selectQuality = quality
-  }
+  const key = songKey(currentSong)
+  const previousUrl = Audio.value.url
+  const previousDevice = dlnaStore.currentDevice?.location
+  const sameTrack = () => !isLoadingSong.value && songKey(songInfo.value) === key
 
   const hideLoading = MessagePlugin.loading({
     content: `正在切换到${getQualityDisplayName(quality)}...`,
@@ -850,53 +841,26 @@ const switchQuality = async (quality: string) => {
   }
 
   try {
-    const newUrl = await getSongRealUrl(_.cloneDeep(toRaw(currentSong)) as any)
-    if (!newUrl || (typeof newUrl === 'string' && newUrl.includes('error'))) {
-      throw new Error('获取播放链接失败')
-    }
-
-    // 关键：先置 isPlay=false，避免 setUrl 内部触发 stop() 的异步音量淡出
-    // （否则后续 play() 时音量已被淡到 0，听起来像没有恢复播放）
-    Audio.value.isPlay = false
-    const a = Audio.value.audio
-    if (a) {
-      try {
-        a.pause()
-      } catch {}
-    }
-
-    controlAudio.setUrl(newUrl)
-
-    // 等待 GlobalAudio 中 srcA/srcB watcher 完成（pause -> nextTick -> load()）
-    // 否则其延迟的 load() 会在我们调用 play() 之后再触发一次重置，
-    // 表现为：刚切换到新音质就立刻被暂停。
-    await nextTick()
-    await nextTick()
-
-    if (Audio.value.audio) {
-      // 恢复用户音量（防止被前一次 stop 的淡出残留为 0）
-      Audio.value.audio.volume = (Audio.value.volume || 0) / 100
-
-      await waitForAudioReady(Audio.value.audio)
-      Audio.value.audio.currentTime = savedTime
-      controlAudio.setCurrentTime(savedTime)
-
-      if (wasPlaying) {
-        try {
-          await controlAudio.start()
-        } catch (e) {
-          console.warn('恢复播放失败:', e)
-        }
+    let resolvedQuality = quality
+    const newUrl = await getSongRealUrl(_.cloneDeep(toRaw(currentSong)), {
+      target: { source: src, quality },
+      skipCachedAudio: true,
+      report: (result) => {
+        resolvedQuality = result.quality ?? quality
       }
-    }
+    })
+    if (!sameTrack() || Audio.value.url !== previousUrl ||
+        dlnaStore.currentDevice?.location !== previousDevice) return
+    if (!(await replacePlaybackQuality(newUrl, sameTrack))) return
 
-    closeLoading()
-    MessagePlugin.success(`已切换到${getQualityDisplayName(quality)}`)
-  } catch (e: any) {
-    console.error('切换音质失败:', e)
-    closeLoading()
-    MessagePlugin.error('切换音质失败：' + (e?.message || '未知错误'))
+    userInfo.value.sourceQualityMap ??= {}
+    userInfo.value.sourceQualityMap[src] = resolvedQuality
+    if (userInfo.value.selectSources === src) userInfo.value.selectQuality = resolvedQuality
+    MessagePlugin.success(`已切换到${getQualityDisplayName(resolvedQuality)}`)
+  } catch (error) {
+    if (sameTrack()) MessagePlugin.error('切换音质失败：' + (error as Error).message)
   } finally {
+    closeLoading()
     switchingQuality.value = false
   }
 }
@@ -987,7 +951,7 @@ const moreMenuOptions = computed(() => {
       label: cur ? `音质 · ${getQualityDisplayName(cur)}` : '音质',
       key: 'quality',
       icon: () => h(SoundIcon, { size: '16' }),
-      disabled: !songInfo.value.songmid || switchingQuality.value,
+      disabled: !songInfo.value.songmid || switchingQuality.value || isLoadingSong.value,
       children: currentSourceQualities.value.map((q) => ({
         label: getQualityDisplayName(q),
         key: `quality:${q}`,

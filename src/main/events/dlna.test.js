@@ -9,7 +9,22 @@ const mockHandlers = new Map()
 const mockAudio = reactive({
   url: 'https://example.test/一.mp3',
   isPlay: true,
-  audio: { currentTime: 73.4, muted: false },
+  audio: {
+    currentTime: 73.4,
+    muted: false,
+    paused: false,
+    readyState: 4,
+    duration: 240,
+    pause() {
+      this.paused = true
+    },
+    async play() {
+      this.paused = false
+    },
+    load() {
+      this.currentTime = 0
+    }
+  },
   currentTime: 73.4,
   volume: 80
 })
@@ -20,7 +35,20 @@ jest.mock('electron', () => ({
 }))
 jest.mock('../services/plugin/media/mediaProtocol', () => ({ isPluginMediaUrl: () => false }))
 jest.mock('@renderer/store/ControlAudio', () => ({
-  ControlAudioStore: () => ({ Audio: mockAudio })
+  ControlAudioStore: () => ({
+    Audio: mockAudio,
+    setUrl: (url) => {
+      mockAudio.url = url
+      mockAudio.audio.currentTime = 0
+    },
+    setCurrentTime: (time) => {
+      mockAudio.currentTime = time
+    },
+    start: async () => {
+      mockAudio.audio.paused = false
+      mockAudio.isPlay = true
+    }
+  })
 }))
 jest.mock('@renderer/plugin/notifications', () => ({ MessagePlugin: { warning: jest.fn() } }))
 jest.mock('@renderer/services/desktopBridge', () => ({
@@ -37,8 +65,10 @@ test('hands off the position, seeks and resumes through UPnP without loading the
   const commands = []
   let relTime = '00:00:00'
   let rejectSeek = false
+  let rejectedLoads = 0
   let streamUrl
   const track = Buffer.from('fLaC-lossless-test-0123456789')
+  const alternate = Buffer.from('fLaC-alternate-quality-0123456789')
   const seenHeaders = []
   const names = ['SetAVTransportURI', 'Play', 'Pause', 'Seek', 'Stop', 'GetPositionInfo']
   const receiver = http.createServer(async (req, res) => {
@@ -48,26 +78,27 @@ test('hands off the position, seeks and resumes through UPnP without loading the
         res.writeHead(302, { Location: '/source/bytes' }).end()
         return
       }
+      const content = req.url.includes('quality=high') ? alternate : track
       const requested = req.headers.range && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range)
       const start = requested ? Number(requested[1]) : 0
       const end = requested?.[2]
-        ? Math.min(track.length - 1, Number(requested[2]))
-        : track.length - 1
+        ? Math.min(content.length - 1, Number(requested[2]))
+        : content.length - 1
       if (requested && req.url !== '/source/no-ranges') {
         res
           .writeHead(206, {
             'Content-Type': 'audio/flac',
-            'Content-Range': 'bytes ' + start + '-' + end + '/' + track.length,
+            'Content-Range': 'bytes ' + start + '-' + end + '/' + content.length,
             'Content-Length': end - start + 1
           })
-          .end(track.subarray(start, end + 1))
+          .end(content.subarray(start, end + 1))
       } else
         res
           .writeHead(200, {
             'Content-Type': 'application/octet-stream',
-            'Content-Length': track.length
+            'Content-Length': content.length
           })
-          .end(track)
+          .end(content)
     } else if (req.url === '/device') {
       const services = ['ConnectionManager', 'AVTransport'].map(
         (name) => `<service>
@@ -96,6 +127,15 @@ test('hands off the position, seeks and resumes through UPnP without loading the
       const action = String(req.headers.soapaction).split('#')[1].replace('"', '')
       let xml = ''
       for await (const chunk of req) xml += chunk
+      if (action === 'SetAVTransportURI' && rejectedLoads > 0) {
+        rejectedLoads--
+        res
+          .writeHead(500)
+          .end(
+            '<Fault><errorCode>714</errorCode><errorDescription>Illegal MIME-type</errorDescription></Fault>'
+          )
+        return
+      }
       if (action === 'SetAVTransportURI')
         streamUrl = /<CurrentURI>([^<]+)<\/CurrentURI>/.exec(xml)[1]
       if (action === 'Seek') {
@@ -176,12 +216,35 @@ test('hands off the position, seeks and resumes through UPnP without loading the
     await expect(fetch(streamUrl)).rejects.toThrow()
     expect(mockAudio.audio.muted).toBe(false)
     expect(commands.at(-1)).toBe('Stop')
+    mockAudio.audio.paused = true
     mockAudio.isPlay = false
     mockAudio.audio.currentTime = 64
     await nextTick()
     commands.length = 0
     await store.select(device)
     expect(commands).toEqual(['SetAVTransportURI', 'Seek 00:01:04'])
+    const higherQuality = new URL('/source/bytes?quality=high', location).href
+    commands.length = 0
+    expect(await store.replaceQualitySource(higherQuality, () => true)).toBe(true)
+    expect(Buffer.from(await (await fetch(streamUrl)).arrayBuffer())).toEqual(alternate)
+    expect(commands).toEqual(['SetAVTransportURI', 'Seek 00:01:04'])
+    expect(mockAudio.audio.currentTime).toBe(64)
+    expect(mockAudio.isPlay).toBe(false)
+    mockAudio.audio.paused = false
+    mockAudio.isPlay = true
+    await nextTick()
+    await waitFor(() => commands.filter((x) => x === 'Seek 00:01:04').length === 2)
+    mockAudio.audio.currentTime = 105
+    commands.length = 0
+    expect(await store.replaceQualitySource(source, () => true)).toBe(true)
+    expect(commands).toEqual(['SetAVTransportURI', 'Play', 'Seek 00:01:45'])
+    expect(mockAudio.audio.muted).toBe(true)
+    rejectedLoads = 1
+    await expect(store.replaceQualitySource(higherQuality, () => true)).rejects.toThrow(/714/)
+    expect(mockAudio.url).toBe(source)
+    expect(mockAudio.isPlay).toBe(true)
+    expect(commands.slice(-3)).toEqual(['SetAVTransportURI', 'Play', 'Seek 00:01:45'])
+    expect(store.currentDevice.location).toBe(location)
     expect(await store.disconnect(location)).toBe(true)
   } finally {
     store.$dispose()

@@ -973,6 +973,22 @@ const setVolume = (percent: number, pluginId?: string, system = false) => {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw Error('音量超出范围')
   return runAdjustment('player.setVolume', { volume: percent / 100 }, value => controlAudio.setVolume(Math.round(value.volume * 100)), pluginId, system)
 }
+// A user-selected quality has its own rollback. During the reload, the old
+// song's media-error listener would independently change sources or advance.
+export async function replacePlaybackQuality(url: string, sameTrack: () => boolean) {
+  const intent = playIntent
+  const current = () => intent === playIntent && sameTrack()
+  const audio = Audio.value.audio
+  const recover = currentPlaybackErrorHandler
+  if (audio && recover) audio.removeEventListener('error', recover)
+  try {
+    return await useDlnaStore().replaceQualitySource(url, current)
+  } finally {
+    if (audio && recover && current() && audio === Audio.value.audio && recover === currentPlaybackErrorHandler)
+      audio.addEventListener('error', recover, { once: true })
+  }
+}
+
 const seekTo = (time: number, pluginId?: string, system = false) => {
   const positionMs = Math.round(time * 1000)
   if (!Number.isSafeInteger(positionMs) || positionMs < 0) throw Error('无效的播放位置')

@@ -90,10 +90,7 @@ export function initDlnaService() {
     const client =
       currentClient?.url === location ? currentClient : new MediaRendererClient(location)
     currentClient = client
-    media?.close()
-    media = undefined
     const stream = await createDlnaMedia(url, location)
-    media = stream
     try {
       await invokeRenderer((done) =>
         client.load(
@@ -109,9 +106,10 @@ export function initDlnaService() {
       )
     } catch (error) {
       stream.close()
-      if (media === stream) media = undefined
       throw error
     }
+    media?.close()
+    media = stream
     return true
   })
 

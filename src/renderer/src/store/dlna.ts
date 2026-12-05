@@ -2,7 +2,8 @@ import { desktopBridge } from '@renderer/services/desktopBridge'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
+import { waitForAudioReady } from '@renderer/utils/audio/audioHelpers'
 
 interface DlnaDevice {
   location: string
@@ -15,7 +16,8 @@ export const useDlnaStore = defineStore('dlna', () => {
   const devices = ref<DlnaDevice[]>([])
   const currentDevice = ref<DlnaDevice | null>(null)
   const isSearching = ref(false)
-  const { Audio } = ControlAudioStore()
+  const control = ControlAudioStore()
+  const { Audio } = control
   const ipc = desktopBridge.electron.ipcRenderer
   let search: Promise<void> | undefined
   function startSearch() {
@@ -74,12 +76,12 @@ export const useDlnaStore = defineStore('dlna', () => {
       seekOnPlay = true
     }
   }
-  function loadTrack(position: number, handoff = false) {
+  function loadTrack(position: number, handoff = false, restoreLocal?: () => Promise<boolean>) {
     const location = currentDevice.value?.location
     const url = Audio.url
     const epoch = ++generation
     loaded = false
-    if (!location || !url) return Promise.resolve()
+    if (!location || !url) return restoreLocal?.() ?? Promise.resolve()
     return enqueue(async () => {
       if (epoch !== generation) return
       playing = false
@@ -88,6 +90,7 @@ export const useDlnaStore = defineStore('dlna', () => {
       confirmSeekUntil = 0
       await ipc.invoke('dlna:play', { location, url })
       if (epoch !== generation) return
+      if (restoreLocal && (!(await restoreLocal()) || epoch !== generation)) return
       if (Audio.isPlay) {
         await ipc.invoke('dlna:resume', location)
         playing = true
@@ -133,11 +136,79 @@ export const useDlnaStore = defineStore('dlna', () => {
     }
   }
 
+  // setUrl updates Audio.url synchronously. A quality change loads the receiver
+  // explicitly so it can restore position and surface failures to the menu.
+  let settingQualityUrl = false
+  async function replaceQualitySource(url: string, sameTrack: () => boolean) {
+    const audio = Audio.audio
+    if (!audio || !sameTrack()) return false
+    const previous = Audio.url
+    const device = currentDevice.value?.location
+    const position = localPosition()
+    const resume = Audio.isPlay && !audio.paused
+    const current = (source: string) =>
+      Audio.url === source &&
+      Audio.audio === audio &&
+      currentDevice.value?.location === device &&
+      sameTrack()
+
+    const install = async (source: string) => {
+      const reload = Audio.url === source
+      Audio.isPlay = false
+      audio.pause()
+      settingQualityUrl = true
+      try {
+        control.setUrl(source)
+      } finally {
+        settingQualityUrl = false
+      }
+      if (reload) audio.load()
+      await loadTrack(position, true, async () => {
+        // GlobalAudio calls load() after the src attribute has been patched.
+        await nextTick()
+        await nextTick()
+        if (!current(source)) return false
+        if (audio.error) throw Error('音频加载失败')
+        await waitForAudioReady(audio)
+        if (!current(source)) return false
+        const time = Number.isFinite(audio.duration) ? Math.min(position, audio.duration) : position
+        audio.currentTime = time
+        control.setCurrentTime(time)
+        audio.volume = Audio.volume / 100
+        if (resume && audio.paused) {
+          if (device) {
+            await audio.play()
+            if (current(source)) Audio.isPlay = !audio.paused
+          } else await control.start()
+        }
+        return current(source)
+      })
+      return current(source)
+    }
+    try {
+      return await install(url)
+    } catch (error) {
+      if (!current(url)) return false
+      if (previous) {
+        try {
+          await install(previous)
+        } catch (restoreError) {
+          if (!current(previous)) return false
+          audio.pause()
+          throw Error(
+            `${(error as Error).message}；恢复原音质也失败了：${(restoreError as Error).message}`
+          )
+        }
+      }
+      throw error
+    }
+  }
+
   watch(
     () => Audio.url,
     () => {
       const location = currentDevice.value?.location
-      if (!location) return
+      if (!location || settingQualityUrl) return
       const loading = loadTrack(0)
       const epoch = generation
       void loading.catch(async (error) => {
@@ -241,5 +312,14 @@ export const useDlnaStore = defineStore('dlna', () => {
       if (location) void ipc.invoke('dlna:setVolume', volume, location).catch(reportError)
     }
   )
-  return { devices, currentDevice, isSearching, startSearch, select, disconnect, seek }
+  return {
+    devices,
+    currentDevice,
+    isSearching,
+    startSearch,
+    select,
+    disconnect,
+    seek,
+    replaceQualitySource
+  }
 })
