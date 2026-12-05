@@ -16,10 +16,10 @@ description: 把澜音开发技能安装到自己的工程，让 AI 实现一个
 npx --yes create-ceru-plugin@3.0.1 morning-catalog --template source --lang ts
 cd morning-catalog
 npm install
-npx skills add timeshiftsauce/CeruMusic --skill cerumusic-plugin-dev --agent codex
+npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
 ```
 
-前三行创建可独立构建的音源插件。最后一行安装给 AI 阅读的技能，包括模板选择、Provider 契约和验收方法。使用 Claude Code 时，将最后的 `codex` 换成 `claude-code`。手动安装时，可从澜音仓库复制完整的 `.agents/skills/cerumusic-plugin-dev/` 到插件工程的同一路径。[仓库与技能源码](https://github.com/timeshiftsauce/CeruMusic/tree/main/.agents/skills/cerumusic-plugin-dev)
+前三行创建可独立构建的音源插件。最后一行从插件 CLI 仓库安装给 AI 阅读的技能，包括模板选择、Provider 契约和验收方法。使用 Claude Code 时，将最后的 `codex` 换成 `claude-code`。手动安装到 Codex 时，将 CLI 仓库完整的 `packages/cli/skills/cerumusic-plugin-dev/` 目录复制到插件工程的 `.agents/skills/` 下。[技能源码](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/tree/main/packages/cli/skills/cerumusic-plugin-dev)
 
 ## 2. 让助手实现可验证的搜索
 

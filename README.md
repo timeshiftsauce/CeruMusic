@@ -6,7 +6,7 @@
 
 Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工具，**仅提供插件运行框架与播放功能**，不直接存储、提供任何音乐源文件。用户需通过自行选择、安装合规插件获取音乐相关数据，项目旨在为开发者提供桌面应用技术实践与学习案例，为用户提供合规的音乐播放工具框架。
 
-想用自然语言给澜音写插件？可以在自己的工程里安装本仓库维护的开发技能。[用 AI 开发澜音插件](#用-ai-开发澜音插件)
+想用自然语言给澜音写插件？可以在自己的工程里安装澜音 CLI 提供的开发技能。[用 AI 开发澜音插件](#用-ai-开发澜音插件)
 
 <img src="assets/image-20251003173109619.png" alt="image-20251003173109619" style="zoom:33%;" />
 
@@ -285,17 +285,17 @@ CeruMuisc/
 
 ## 用 AI 开发澜音插件
 
-`cerumusic-plugin-dev` 是给 AI 编程助手使用的技能。安装后，可以让助手根据需求选择官方模板，编写音源、账号、歌单导入器、侧栏页面、播放器皮肤或播放规则，并生成可在澜音中加载的 JS 文件。[查看技能源码](./.agents/skills/cerumusic-plugin-dev/SKILL.md)
+`cerumusic-plugin-dev` 由插件 CLI 仓库维护。安装后，可以让助手根据需求选择官方模板，编写音源、账号、歌单导入器、侧栏页面、播放器皮肤或播放规则，并生成可在澜音中加载的 JS 文件。[查看技能源码](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/tree/main/packages/cli/skills/cerumusic-plugin-dev)
 
 ### 安装到自己的插件工程
 
 在你准备写插件的目录打开终端。以 Codex 为例，运行下面一行即可把技能和配套参考资料安装到当前工程。
 
 ```sh
-npx skills add timeshiftsauce/CeruMusic --skill cerumusic-plugin-dev --agent codex
+npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --agent codex
 ```
 
-想在自己的所有项目使用，可在命令末尾加 `--global`。使用 Claude Code 时把 `--agent codex` 换成 `--agent claude-code`。如果直接在本仓库使用 Codex，技能已经位于 `.agents/skills/cerumusic-plugin-dev/`。也可以手动把这个完整目录连同 `references/` 一起复制到自己工程的 `.agents/skills/` 下。
+想在自己的所有项目使用，可在命令末尾加 `--global`。使用 Claude Code 时把 `--agent codex` 换成 `--agent claude-code`。手动安装到 Codex 时，将 CLI 仓库的 `packages/cli/skills/cerumusic-plugin-dev/` 整个目录复制到自己工程的 `.agents/skills/` 下。
 
 ### 给助手一个能验收的需求
 
@@ -315,7 +315,7 @@ npx skills add timeshiftsauce/CeruMusic --skill cerumusic-plugin-dev --agent cod
 2. 在支持 v3 的澜音桌面打开 **设置 → 插件管理 → 管理设置 → 本地开发**，开启 **插件开发者模式**，点 **添加本地 JS 文件**，选择终端给出的 `dist/plugin.js`。
 3. 打开搜索页，选中新音源，搜索「晨光」。再把歌名改为「晚风」，保存后等下一次构建，搜索「晚风」验证重载。分发前在插件工程运行 `npm run build`、`npm run validate`，把校验过的 JS 交给使用者。
 
-完整教程带你从空目录创建音源、给 AI 提需求、看懂检查结果，再到桌面验收。[跟着 AI 做第一个插件](./docs/guide/plugins/v3/ai-development.md) · [v3 插件开发指南](./docs/guide/plugins/v3/index.md)
+完整教程带你从空目录创建音源、给 AI 提需求、看懂检查结果，再到桌面验收。[跟着 AI 做第一个插件](https://ceru.docs.shiqianjiang.cn/guide/plugins/v3/ai-development.html) · [v3 插件开发指南](./docs/guide/plugins/v3/index.md)
 
 ## 文档与资源
 
