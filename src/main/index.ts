@@ -46,7 +46,7 @@ import { initHotkeyService } from './services/hotkeys'
 import { deepLinkRouter } from './router'
 import { accountOAuthCallbacks } from './services/plugin/accounts/oauth'
 import { thumbarService } from './services/thumbarService'
-import { nativeMediaService } from './services/nativeMediaService'
+import { nativeMediaService, canLoadNativeMedia } from './services/nativeMediaService'
 import { registerWindowsAumid } from './services/windowsAumid'
 import { setupDeepLinks, bufferEarlyDeepLink } from './router/routes'
 import { getPendingDeepLinks, acknowledgeDeepLink, enqueueDeepLink } from './router/pendingLinks'
@@ -163,12 +163,14 @@ process.on('uncaughtException', (error: any) => {
 // 会话；单靠渲染端清 `navigator.mediaSession.metadata` 是清不掉的，结果系统
 // 里会同时出现两张卡片（本项目原生 SMTC + Chromium 的）。
 //
-// 这里关掉 Chromium 的 HardwareMediaKeyHandling 与 MediaSessionService，
-// 媒体键与系统卡片统一由 native/external-media-integration 原生模块负责。
+// 但只有原生模块确实可加载时才关闭 Chromium 会话；否则（未编译 / ABI 不匹配）
+// 保留它作为回退，避免原生探测失败后系统媒体卡片整次运行空白（#147）。
 // 必须在 app ready 之前调用才生效。
-// 注：代价是渲染端的 navigator.mediaSession 回落通道失效 —— 但无原生模块时
-// 主进程会打日志提示，且 CeruMusic 当前所有发布平台都有原生实现。
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService')
+if (canLoadNativeMedia()) {
+  app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService')
+} else {
+  console.warn('[emi] 原生媒体模块不可用，保留 Chromium 媒体会话作为回退')
+}
 
 // 注册自定义协议
 if (process.defaultApp) {
@@ -683,14 +685,6 @@ function createWindow(): void {
     } catch (e) {
       console.warn('[thumbar] init failed:', e)
     }
-
-    // 系统媒体控件原生集成（SMTC / MPRIS / NowPlayingInfoCenter）——
-    // 加载失败时内部自动降级为浏览器 mediaSession，不影响播放。
-    try {
-      nativeMediaService.init(mainWindow!)
-    } catch (e) {
-      console.warn('[emi] init failed:', e)
-    }
   })
 
   // IPC：window-toggle-fullscreen 通过 events/index.ts 转发到这里
@@ -783,6 +777,15 @@ function createWindow(): void {
       }
     }
   )
+
+  // 系统媒体控件原生集成（SMTC / MPRIS / NowPlayingInfoCenter）必须在渲染进程
+  // 加载前初始化：渲染端挂载即会探测 `emi:is-available`，晚于页面加载会命中
+  // “No handler registered” 启动竞态（#147）。初始化失败时内部自动降级。
+  try {
+    void nativeMediaService.init(win)
+  } catch (e) {
+    console.warn('[emi] init failed:', e)
+  }
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
