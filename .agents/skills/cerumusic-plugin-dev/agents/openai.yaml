@@ -1,0 +1,4 @@
+interface:
+  display_name: "澜音插件开发"
+  short_description: "从自然语言需求创建澜音插件，接入宿主能力并构建、调试和验收"
+  default_prompt: "使用 $cerumusic-plugin-dev 帮我在当前工程开发一个澜音插件，并告诉我怎样在桌面验证它。"

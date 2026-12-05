@@ -1,0 +1,56 @@
+---
+pageClass: plugin-v3-doc
+title: 用 AI 开发第一个澜音插件
+description: 把澜音开发技能安装到自己的工程，让 AI 实现一个可搜索的本地曲库，再用桌面开发者模式验收。
+---
+
+# 用 AI 开发第一个澜音插件
+
+这次做一个「晨间曲库」。你会在澜音搜索页选中它，搜「晨光」看到两首同名但艺人不同的歌，搜艺人名只得到其中一首。曲库使用本地演示数据，可以离线搜索。准备好 Node.js 22.12 或以上、npm、一个 AI 编程助手，以及支持 v3 插件的澜音桌面。首次安装工具和依赖需要联网。
+
+## 1. 创建工程并安装技能
+
+在准备存放插件的目录运行以下命令。已有 v3 音源工程的作者可直接进入自己的工程，从最后一行开始。
+
+```sh
+npx --yes create-ceru-plugin@3.0.1 morning-catalog --template source --lang ts
+cd morning-catalog
+npm install
+npx skills add timeshiftsauce/CeruMusic --skill cerumusic-plugin-dev --agent codex
+```
+
+前三行创建可独立构建的音源插件。最后一行安装给 AI 阅读的技能，包括模板选择、Provider 契约和验收方法。使用 Claude Code 时，将最后的 `codex` 换成 `claude-code`。手动安装时，可从澜音仓库复制完整的 `.agents/skills/cerumusic-plugin-dev/` 到插件工程的同一路径。[仓库与技能源码](https://github.com/timeshiftsauce/CeruMusic/tree/main/.agents/skills/cerumusic-plugin-dev)
+
+## 2. 让助手实现可验证的搜索
+
+让 Codex 打开 `morning-catalog`，在新会话中粘贴下面的需求。使用支持技能的其他助手时，可用其技能选择器选中 `cerumusic-plugin-dev`，然后给出相同需求。
+
+```text
+使用 $cerumusic-plugin-dev，修改当前的 source 工程，把音源显示名设为「晨间曲库」。
+加入两首都叫「晨光」的演示歌曲，ID 分别为 morning-lin 和 morning-xu，歌手分别为林舟和许遥。
+支持按歌名或歌手搜索。保留两首歌各自的 ID。搜不到时返回空列表。
+这版只展示元数据，标记为不可播放，只声明搜索能力，使用本地数据，不申请网络权限。
+请直接改源码，运行兼容性检查、类型检查、构建和成品校验，给出 JS 路径与桌面验收步骤。
+```
+
+查看助手的改动时可以跟踪一条结果。打开 `ceru.plugin.json`，找到 `manifest.provides.providers` 中的音源名称、ID 和 `music.search@1`。到 `src/index.ts` 找到 `ctx.providers.register` 的同一个 ID，再看 `tracks.search` 返回的 `items`。每首歌应有自己的 `ref.id`、`title`、`metadata.artists`，并设置 `playable: false`。这样两首同名歌曲进入宿主后仍能区分。[音源与歌曲引用](./provider)
+
+## 3. 在桌面验证两首同名歌曲
+
+确认本轮 `npm run build` 成功，`npm run validate` 显示 `Valid Ceru v3 artifact`。进入插件工程运行 `npm run dev`，等到终端打印 `CERU_BUILD_READY` 和完整文件路径。保留终端，打开澜音 **设置 → 插件管理 → 管理设置 → 本地开发**，开启 **插件开发者模式**，点 **添加本地 JS 文件**，选中该路径的 `dist/plugin.js`。
+
+在澜音搜索页选择「晨间曲库」，依次试下面三个输入。
+
+| 输入 | 预期结果 |
+| --- | --- |
+| 晨光 | 两条「晨光」，歌手分别为林舟和许遥 |
+| 许遥 | 一条「晨光」，歌手为许遥 |
+| 不存在的曲目 | 空列表，上一轮的歌曲消失 |
+
+如果第一项只返回一条，告诉助手「同名不同 ID 的两首歌只显示了一首，请从 Provider 返回的两条 `ref.id` 检查是否按标题去重」。如果三项都搜不到，先核对当前选中的音源和开发预览的完整路径。[预览入口截图](./quick-start) · [按现象排错](./troubleshooting)
+
+## 4. 迭代一次再交付
+
+在同一会话追加一句「把林舟那首的歌名改为『晚风』，保留两首歌的 ID」。保存后等新的 `CERU_BUILD_READY`。再搜「晨光」应只看见许遥，搜「晚风」应只看见林舟。这样可以确认桌面加载了本次改动。
+
+完成后停止监听，在插件工程运行 `npm run build` 和 `npm run validate`。从开发预览移除该文件，回到普通「插件管理」添加刚生成的 JS，启用后再试上面的搜索。准备接入真实曲库时，给助手服务的请求格式、脱敏响应、分页规则和授权范围，使用你有权访问和分发的数据。[网络与分页](./network) · [构建、校验并安装](./publishing)

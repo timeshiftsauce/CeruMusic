@@ -12,6 +12,7 @@ const pluginV3Sidebar = {
       items: [
         { text: '开发指南', link: '/guide/plugins/v3/' },
         { text: '用十分钟跑起第一个插件', link: '/guide/plugins/v3/quick-start' },
+        { text: '用 AI 开发第一个插件', link: '/guide/plugins/v3/ai-development' },
         { text: '从源码找到构建产物', link: '/guide/plugins/v3/project-files' },
         { text: 'CLI 命令与模板选择', link: '/guide/plugins/v3/cli' }
       ]
