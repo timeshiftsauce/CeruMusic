@@ -121,7 +121,7 @@ impl MacosImpl {
         );
         self.add_command_handler(
             unsafe { &self.cmd_ctr.togglePlayPauseCommand() },
-            SystemMediaEventType::Play,
+            SystemMediaEventType::TogglePlayPause,
         );
         self.add_command_handler(
             unsafe { &self.cmd_ctr.nextTrackCommand() },

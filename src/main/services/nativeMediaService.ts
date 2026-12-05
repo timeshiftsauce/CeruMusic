@@ -24,6 +24,7 @@ type SystemMediaEventType =
   | 'Stop'
   | 'NextSong'
   | 'PreviousSong'
+  | 'TogglePlayPause'
   | 'ToggleShuffle'
   | 'ToggleRepeat'
   | 'SetRate'

@@ -496,15 +496,18 @@ const getScrollStyle = (line: RenderLine) => {
   }
 }
 
+const initialScreen = window.screen as Screen & { availLeft?: number; availTop?: number }
+const screenLeft = initialScreen.availLeft ?? 0
+const screenTop = initialScreen.availTop ?? 0
 const cachedBounds = reactive({
   x: 0,
   y: 0,
   width: 800,
   height: 180,
-  screenMinX: -99999,
-  screenMinY: -99999,
-  screenMaxX: 99999,
-  screenMaxY: 99999
+  screenMinX: screenLeft,
+  screenMinY: screenTop,
+  screenMaxX: screenLeft + initialScreen.availWidth,
+  screenMaxY: screenTop + initialScreen.availHeight
 })
 
 const updateCachedBounds = async () => {
@@ -523,10 +526,10 @@ const updateCachedBounds = async () => {
     const minY = Math.min(...areas.map((a: any) => a.y))
     const maxX = Math.max(...areas.map((a: any) => a.x + a.width))
     const maxY = Math.max(...areas.map((a: any) => a.y + a.height))
-    cachedBounds.screenMinX = Number.isFinite(minX) ? minX : -99999
-    cachedBounds.screenMinY = Number.isFinite(minY) ? minY : -99999
-    cachedBounds.screenMaxX = Number.isFinite(maxX) ? maxX : 99999
-    cachedBounds.screenMaxY = Number.isFinite(maxY) ? maxY : 99999
+    cachedBounds.screenMinX = Number.isFinite(minX) ? minX : cachedBounds.screenMinX
+    cachedBounds.screenMinY = Number.isFinite(minY) ? minY : cachedBounds.screenMinY
+    cachedBounds.screenMaxX = Number.isFinite(maxX) ? maxX : cachedBounds.screenMaxX
+    cachedBounds.screenMaxY = Number.isFinite(maxY) ? maxY : cachedBounds.screenMaxY
   } catch (e) {
     console.warn('Failed to update cached bounds:', e)
   }

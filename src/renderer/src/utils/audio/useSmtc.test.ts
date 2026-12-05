@@ -42,6 +42,24 @@ describe('useSmtc native probe recovery', () => {
     }
   }
 
+  it('toggles from the current playback state and preserves explicit Play and Pause', async () => {
+    const { controller, emi } = loadSubject()
+    emi.isAvailable.mockResolvedValue(true)
+    const callbacks = { play: jest.fn(), pause: jest.fn(), playPrevious: jest.fn(), playNext: jest.fn() }
+    controller.init(fakeAudio(), callbacks)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    const dispatch = emi.onMediaEvent.mock.calls[0][0]
+    controller.updatePlaybackState('playing')
+    dispatch({ type: 'TogglePlayPause' })
+    expect(callbacks.pause).toHaveBeenCalledTimes(1)
+    dispatch({ type: 'Play' })
+    controller.updatePlaybackState('paused')
+    dispatch({ type: 'TogglePlayPause' })
+    expect(callbacks.play).toHaveBeenCalledTimes(2)
+    dispatch({ type: 'Pause' })
+    expect(callbacks.pause).toHaveBeenCalledTimes(2)
+  })
+
   it('retries a failed startup probe on the next metadata update', async () => {
     const { controller, emi } = loadSubject()
     emi.isAvailable.mockRejectedValueOnce(new Error("No handler registered for 'emi:is-available'"))

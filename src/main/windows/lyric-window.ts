@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { createWindow } from './index'
+import { visibleLyricBounds } from './lyricBounds'
 import { configManager } from '../services/ConfigManager'
 import { join } from 'path'
 import { lyricConfig } from '@common/types/config'
@@ -75,20 +76,24 @@ class LyricWindow {
    * @returns BrowserWindow | null
    */
   create(): BrowserWindow | null {
-    const { width, height, x, y } = lyricStore.get()
+    const stored = lyricStore.get()
+    const bounds = this.visibleBounds({
+      x: stored.x ?? NaN,
+      y: stored.y ?? NaN,
+      width: stored.width ?? 800,
+      height: stored.height ?? 180
+    })
+    if (Object.entries(bounds).some(([key, value]) => stored[key as keyof typeof bounds] !== value)) {
+      lyricStore.set(bounds)
+    }
     this.win = createWindow({
-      width: width || 800,
-      height: height || 180,
+      ...bounds,
       minWidth: 440,
       minHeight: 120,
       maxWidth: 1600,
       maxHeight: 300,
       show: false,
-      // 没有指定位置时居中显示
-      center: !(x && y),
-      // 窗口位置
-      x,
-      y,
+      center: false,
       transparent: true,
       hasShadow: false,
       backgroundColor: 'rgba(0, 0, 0, 0)',
@@ -121,10 +126,22 @@ class LyricWindow {
     this.event()
     return this.win
   }
-  /**
-   * 获取窗口
-   * @returns BrowserWindow | null
-   */
+
+  private visibleBounds(bounds: Electron.Rectangle) {
+    return visibleLyricBounds(bounds, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea)
+  }
+
+  show(): void {
+    if (!this.win || this.win.isDestroyed()) return
+    const current = this.win.getBounds()
+    const bounds = this.visibleBounds(current)
+    if (bounds.x !== current.x || bounds.y !== current.y) {
+      this.win.setBounds(bounds)
+      lyricStore.set(bounds)
+    }
+    this.win.show()
+  }
+
   getWin(): BrowserWindow | null {
     return this.win
   }

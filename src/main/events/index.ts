@@ -54,18 +54,25 @@ function basisEvent(mainWindow: BrowserWindow) {
     ipcMain.emit('app-maximize-internal')
   })
 
-  ipcMain.on('window-close', () => {
-    mainWindow.close()
-    lyricWindow.getWin()?.close()
-  })
-  mainWindow.on('close', () => {
-    lyricWindow.getWin()?.close()
-    // 当渲染端意外绕过设置直接 close 时，保险：若 closeToTray 为 false 则确保正常退出
-    // 注意：使用 app.quit() 而非 app.exit(0)，让 before-quit / disposeAll 等钩子执行
+  let quitting = false
+  const markQuitting = () => { quitting = true }
+  app.on('before-quit', markQuitting)
+  mainWindow.once('closed', () => app.removeListener('before-quit', markQuitting))
+
+  ipcMain.on('window-close', () => app.quit())
+  mainWindow.on('close', (event) => {
     const closeToTray = configManager.get<boolean>('closeToTray', true)
-    if (!closeToTray) {
-      app.quit()
+    if (!quitting && process.platform === 'linux' && closeToTray) {
+      event.preventDefault()
+      mainWindow.hide()
+      return
     }
+    if (!quitting && !closeToTray) {
+      event.preventDefault()
+      app.quit()
+      return
+    }
+    lyricWindow.getWin()?.close()
   })
 
   // Mini 模式 IPC 处理 - 最小化到系统托盘

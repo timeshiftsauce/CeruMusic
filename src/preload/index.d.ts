@@ -517,6 +517,7 @@ interface CustomAPI {
           | 'Stop'
           | 'NextSong'
           | 'PreviousSong'
+          | 'TogglePlayPause'
           | 'ToggleShuffle'
           | 'ToggleRepeat'
           | 'SetRate'

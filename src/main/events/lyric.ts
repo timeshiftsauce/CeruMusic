@@ -66,7 +66,7 @@ const initLyricIpc = (mainWin?: BrowserWindow | null): void => {
     if (!lyricWin || lyricWin.isDestroyed() || lyricWin.webContents.isDestroyed()) return
 
     if (val) {
-      lyricWin.show()
+      lyricWindow.show()
       lyricWin.setAlwaysOnTop(true, 'screen-saver')
     } else {
       lyricWin.hide()
@@ -250,7 +250,7 @@ const initLyricIpc = (mainWin?: BrowserWindow | null): void => {
       if (lyricWin && !lyricWin.isDestroyed()) {
         if (lyricOpenState) {
           setTimeout(() => {
-            lyricWin.show()
+            lyricWindow.show()
             lyricWin.setAlwaysOnTop(true, 'screen-saver')
           }, 1000)
         }

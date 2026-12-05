@@ -507,6 +507,10 @@ class MediaSessionController {
       console.log('[emi] 收到系统媒体按键:', event, 'callbacks=', !!this.callbacks)
       if (!this.callbacks) return
       switch (event.type) {
+        case 'TogglePlayPause':
+          if (this.currentPlaybackState === 'playing') this.callbacks.pause()
+          else this.callbacks.play()
+          break
         case 'Play':
           this.callbacks.play()
           break

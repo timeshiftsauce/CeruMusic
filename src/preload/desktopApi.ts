@@ -766,6 +766,7 @@ export const desktopApi = {
           | 'Stop'
           | 'NextSong'
           | 'PreviousSong'
+          | 'TogglePlayPause'
           | 'ToggleShuffle'
           | 'ToggleRepeat'
           | 'SetRate'
