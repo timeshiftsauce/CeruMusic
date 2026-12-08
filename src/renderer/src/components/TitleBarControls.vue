@@ -5,7 +5,10 @@ import { useRouter } from 'vue-router'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { useSettingsStore } from '@renderer/store/Settings'
 import { useAgentStore } from '@renderer/store/Agent'
-import { hasXiaojiangUpgradeBadge } from '@renderer/services/xiaojiangOnboarding'
+import {
+  hasXiaojiangUpgradeBadge,
+  showXiaojiangReturnHint
+} from '@renderer/services/xiaojiangOnboarding'
 import { storeToRefs } from 'pinia'
 import NotificationBell from './notifications/NotificationBell.vue'
 import { ChatBubbleSmileIcon } from 'tdesign-icons-vue-next'
@@ -165,25 +168,40 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 澜音智能体入口 -->
-      <t-button
-        v-if="showSettings && agentStore.config.showTopbarEntry !== false"
-        shape="circle"
-        theme="default"
-        variant="text"
-        class="control-btn settings-btn agent-btn"
-        :class="{ streaming: agentStore.isStreaming, 'has-upgrade': hasXiaojiangUpgradeBadge }"
-        :title="
-          hasXiaojiangUpgradeBadge
-            ? '小酱焕新升级 · 点击体验新功能 (Ctrl+J)'
-            : '小酱 · 音乐助手 (Ctrl+J)'
+      <div
+        v-if="
+          showSettings &&
+          agentStore.config.enabled !== false &&
+          agentStore.config.showTopbarEntry !== false
         "
-        aria-label="小酱音乐助手"
-        @click="agentStore.toggleDrawer()"
+        class="agent-entry"
       >
-        <ChatBubbleSmileIcon size="16" class="agent-glyph" />
-        <span v-if="agentStore.isStreaming" class="agent-stream-dot"></span>
-        <span v-else-if="hasXiaojiangUpgradeBadge" class="agent-upgrade-dot"></span>
-      </t-button>
+        <t-button
+          shape="circle"
+          theme="default"
+          variant="text"
+          class="control-btn settings-btn agent-btn"
+          :class="{ streaming: agentStore.isStreaming, 'has-upgrade': hasXiaojiangUpgradeBadge }"
+          :title="
+            hasXiaojiangUpgradeBadge
+              ? '小酱焕新升级 · 点击体验新功能 (Ctrl+J)'
+              : '小酱 · 音乐助手 (Ctrl+J)'
+          "
+          aria-label="小酱音乐助手"
+          @click="agentStore.toggleDrawer()"
+        >
+          <ChatBubbleSmileIcon size="16" class="agent-glyph" />
+          <span v-if="agentStore.isStreaming" class="agent-stream-dot"></span>
+          <span v-else-if="hasXiaojiangUpgradeBadge" class="agent-upgrade-dot"></span>
+        </t-button>
+        <div class="agent-return-hint" role="status">
+          <Transition name="agent-hint">
+            <span v-if="showXiaojiangReturnHint" class="agent-return-bubble">
+              小酱就在这儿，想聊了再点我呀～
+            </span>
+          </Transition>
+        </div>
+      </div>
 
       <!-- 设置按钮 -->
       <NotificationBell v-if="showAccount" />
@@ -376,6 +394,59 @@ onBeforeUnmount(() => {
 
     &:hover {
       background-color: var(--titlebar-btn-hover-bg);
+    }
+  }
+
+  .agent-entry {
+    position: relative;
+    display: flex;
+  }
+
+  .agent-return-hint {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 6px);
+    right: 0;
+    pointer-events: none;
+  }
+
+  .agent-return-bubble {
+    display: block;
+    padding: 8px 12px;
+    border: 1px solid var(--td-component-border);
+    border-radius: 12px;
+    background: var(--td-bg-color-container);
+    color: var(--td-text-color-primary);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 12%);
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: nowrap;
+    user-select: none;
+
+    &::before {
+      position: absolute;
+      top: -4px;
+      right: 13px;
+      width: 7px;
+      height: 7px;
+      transform: rotate(45deg);
+      border-top: 1px solid var(--td-component-border);
+      border-left: 1px solid var(--td-component-border);
+      background: inherit;
+      content: '';
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .agent-hint-enter-active,
+    .agent-hint-leave-active {
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .agent-hint-enter-from,
+    .agent-hint-leave-to {
+      opacity: 0;
+      transform: translateY(-4px);
     }
   }
 

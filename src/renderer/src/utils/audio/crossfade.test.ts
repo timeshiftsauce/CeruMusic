@@ -4,6 +4,11 @@ import { analyseMixTrack } from './automixAnalysis'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 import { getSongRealUrl } from '@renderer/utils/playlist/playlistManager'
+import {
+  cancelSleepTimer,
+  finishSleepTimerAtTrackEnd,
+  setSleepTimer
+} from '@renderer/services/agent/sleepTimer'
 import type { AudioEventType, SongList } from '@renderer/types/audio'
 
 jest.mock('@renderer/store/ControlAudio', () => ({ ControlAudioStore: jest.fn() }))
@@ -50,7 +55,7 @@ jest.mock('./audioManager', () => {
 
 describe('seamless transition', () => {
   const nextSong = { source: 'local', songmid: 'next', name: 'Next' } as SongList
-  const primary = { paused: false, ended: false, duration: 60, currentTime: 40, playbackRate: 1 }
+  const primary = { paused: false, ended: false, duration: 60, currentTime: 40, playbackRate: 1, volume: 0.8 }
   const secondary = {
     currentTime: 0,
     playbackRate: 1,
@@ -60,6 +65,7 @@ describe('seamless transition', () => {
     removeAttribute: jest.fn()
   }
   const listeners = new Map<AudioEventType, () => void>()
+  const subscribers = new Map<AudioEventType, Set<() => void>>()
   const store = {
     Audio: { audio: primary, duration: 60, volume: 80 },
     getPrimaryEl: () => primary,
@@ -70,8 +76,11 @@ describe('seamless transition', () => {
     setDuration: jest.fn(),
     setCurrentTime: jest.fn(),
     subscribe: (event: AudioEventType, callback: () => void) => {
-      listeners.set(event, callback)
-      return () => listeners.delete(event)
+      const callbacks = subscribers.get(event) ?? new Set()
+      callbacks.add(callback)
+      subscribers.set(event, callbacks)
+      listeners.set(event, () => callbacks.forEach((handler) => handler()))
+      return () => callbacks.delete(callback)
     }
   }
   const prepared = { dispose: jest.fn() }
@@ -99,7 +108,10 @@ describe('seamless transition', () => {
   })
 
   afterEach(() => {
+    cancelSleepTimer()
     crossfadeManager.destroy()
+    subscribers.clear()
+    listeners.clear()
     jest.useRealTimers()
   })
 
@@ -109,6 +121,25 @@ describe('seamless transition', () => {
     primary.currentTime = 52
     listeners.get('timeupdate')?.()
   }
+
+  it('cancels a prepared transition and fades the current track before consuming its end', async () => {
+    listeners.get('timeupdate')?.()
+    expect(crossfadeState.scheduled).toBe(true)
+
+    setSleepTimer({ stopAfterCurrentTrack: true, fadeOut: true })
+    expect(crossfadeState.scheduled).toBe(false)
+
+    primary.currentTime = 57.75
+    listeners.get('timeupdate')?.()
+    await jest.advanceTimersByTimeAsync(0)
+    expect(secondary.play).not.toHaveBeenCalled()
+    expect(primary.volume).toBeCloseTo(0.4)
+    expect(store.Audio.volume).toBe(80)
+
+    expect(finishSleepTimerAtTrackEnd()).toBe(true)
+    expect(primary.volume).toBe(0.8)
+    expect(finishSleepTimerAtTrackEnd()).toBe(false)
+  })
 
   it('uses the media clock to start even when the analyser is unavailable', async () => {
     listeners.get('timeupdate')?.()

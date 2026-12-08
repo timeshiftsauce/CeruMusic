@@ -1,5 +1,6 @@
 import { computed, reactive } from 'vue'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
+import { crossfadeManager } from '@renderer/utils/audio/crossfade'
 
 export interface SleepTimerSnapshot {
   active: boolean
@@ -18,45 +19,49 @@ const state = reactive({
 })
 
 let tickTimer: ReturnType<typeof setInterval> | null = null
-let unsubEnded: (() => void) | null = null
-let fading = false
+let unsubscribeTimeUpdate: (() => void) | null = null
+let fadedAudio: HTMLAudioElement | null = null
+let generation = 0
+const FADE_SECONDS = 4.5
+
+function restoreVolume(): void {
+  if (!fadedAudio) return
+  fadedAudio.volume = ControlAudioStore().Audio.volume / 100
+  fadedAudio = null
+}
+
+function applyFade(remaining: number): void {
+  const { audio, volume } = ControlAudioStore().Audio
+  if (audio !== fadedAudio) restoreVolume()
+  if (!audio || !Number.isFinite(remaining) || remaining >= FADE_SECONDS) {
+    restoreVolume()
+    return
+  }
+  if (audio.paused) return
+  fadedAudio = audio
+  audio.volume = (volume / 100) * (Math.max(0, remaining) / FADE_SECONDS)
+}
 
 function clearTimers(): void {
+  generation++
   if (tickTimer) {
     clearInterval(tickTimer)
     tickTimer = null
   }
-  if (unsubEnded) {
-    unsubEnded()
-    unsubEnded = null
-  }
-  fading = false
+  unsubscribeTimeUpdate?.()
+  unsubscribeTimeUpdate = null
+  restoreVolume()
 }
 
-async function triggerSleepPause(withFade: boolean): Promise<void> {
-  if (fading) return
-  fading = true
-  const audioStore = ControlAudioStore()
-  const playback = await import('@renderer/utils/audio/globaPlayList')
-  const originalVolume = Math.max(5, Math.round(audioStore.Audio.volume ?? 80))
-
+async function triggerSleepPause(): Promise<void> {
+  const current = generation
   try {
-    if (withFade && audioStore.Audio.isPlay) {
-      const steps = 10
-      for (let i = steps - 1; i >= 1; i--) {
-        if (!state.active) return
-        const nextVol = Math.max(2, Math.round((originalVolume * i) / steps))
-        await playback.setVolume(nextVol)
-        await new Promise((r) => setTimeout(r, 450))
-      }
-    }
-    await playback.handlePause()
+    const { handlePause } = await import('@renderer/utils/audio/globaPlayList')
+    if (current === generation) await handlePause()
+  } catch (error) {
+    console.warn('睡眠定时暂停失败', error)
   } finally {
-    // Restore user's normal volume after pausing so next session isn't muted
-    if (withFade) {
-      await playback.setVolume(originalVolume).catch(() => {})
-    }
-    cancelSleepTimer()
+    if (current === generation) cancelSleepTimer()
   }
 }
 
@@ -77,17 +82,34 @@ export function setSleepTimer(options: {
   state.active = true
   state.fadeOut = fadeOut
   state.stopAfterCurrentTrack = stopAfterCurrent
+  crossfadeManager.setNaturalNextDelayEnabled(stopAfterCurrent)
+
+  const updateFade = () => {
+    const audio = ControlAudioStore().Audio.audio
+    const trackRemaining =
+      stopAfterCurrent && audio ? (audio.duration - audio.currentTime) / audio.playbackRate : NaN
+    const countdownRemaining = state.endsAt === null ? Infinity : (state.endsAt - Date.now()) / 1000
+    const remaining = Math.min(
+      Number.isFinite(trackRemaining) ? trackRemaining : Infinity,
+      countdownRemaining
+    )
+    applyFade(remaining)
+  }
+  if (fadeOut) unsubscribeTimeUpdate = ControlAudioStore().subscribe('timeupdate', updateFade)
 
   if (minutes > 0) {
     const durationMs = Math.round(minutes * 60 * 1000)
-    state.endsAt = Date.now() + durationMs
+    const endsAt = Date.now() + durationMs
+    state.endsAt = endsAt
     state.remainingSec = Math.round(durationMs / 1000)
     tickTimer = setInterval(() => {
-      if (!state.endsAt) return
-      const left = Math.max(0, Math.round((state.endsAt - Date.now()) / 1000))
-      state.remainingSec = left
+      const left = (endsAt - Date.now()) / 1000
+      state.remainingSec = Math.max(0, Math.ceil(left))
+      if (fadeOut) updateFade()
       if (left <= 0) {
-        void triggerSleepPause(state.fadeOut)
+        if (tickTimer) clearInterval(tickTimer)
+        tickTimer = null
+        void triggerSleepPause()
       }
     }, 1000)
   } else {
@@ -95,16 +117,14 @@ export function setSleepTimer(options: {
     state.remainingSec = 0
   }
 
-  if (stopAfterCurrent) {
-    const audioStore = ControlAudioStore()
-    unsubEnded = audioStore.subscribe('ended', () => {
-      setTimeout(() => {
-        void triggerSleepPause(false)
-      }, 60)
-    })
-  }
-
+  if (fadeOut) updateFade()
   return getSleepTimerSnapshot()
+}
+
+export function finishSleepTimerAtTrackEnd(): boolean {
+  if (!state.stopAfterCurrentTrack) return false
+  cancelSleepTimer()
+  return true
 }
 
 export function cancelSleepTimer(): SleepTimerSnapshot {
@@ -113,12 +133,13 @@ export function cancelSleepTimer(): SleepTimerSnapshot {
   state.endsAt = null
   state.remainingSec = 0
   state.stopAfterCurrentTrack = false
+  crossfadeManager.setNaturalNextDelayEnabled(false)
   return getSleepTimerSnapshot()
 }
 
 export function getSleepTimerSnapshot(): SleepTimerSnapshot {
   if (state.active && state.endsAt) {
-    state.remainingSec = Math.max(0, Math.round((state.endsAt - Date.now()) / 1000))
+    state.remainingSec = Math.max(0, Math.ceil((state.endsAt - Date.now()) / 1000))
   }
   return {
     active: state.active,

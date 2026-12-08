@@ -262,9 +262,11 @@ function onSelect(value: unknown): void {
   transform: translateY(-6px);
 }
 
-.ap-effort-menu {
+:global(.sh-select-content.ap-effort-menu) {
   width: 252px;
-  max-height: none;
+  max-height: min(280px, var(--reka-dropdown-menu-content-available-height, 100vh));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   transform-origin: var(--reka-dropdown-menu-content-transform-origin);
 }
 

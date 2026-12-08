@@ -442,6 +442,14 @@ async function executeRendererAgentToolInternal(
 
   switch (toolName) {
     // ==================== Player, Sleep Timer & History ====================
+    case 'music_get_current_lyrics': {
+      const currentSong = playStatus.player.songInfo
+      if (currentSong?.songmid == null || !currentSong.source) return {}
+      return {
+        result: { rawSong: currentSong, crlyric: playStatus.player.lyrics.crlyric }
+      }
+    }
+
     case 'player_get_state': {
       const currentSong = playStatus.player.songInfo
       const activeSong =

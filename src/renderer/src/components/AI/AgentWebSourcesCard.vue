@@ -704,7 +704,8 @@ function formatEngineBadges(engines: string[]): string {
   max-height: 264px;
   overflow-y: auto;
   overflow-x: hidden;
-  overscroll-behavior: contain;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
   padding-right: 2px;
 
   & > .sh-source-item + .sh-source-item {
@@ -712,21 +713,25 @@ function formatEngineBadges(engines: string[]): string {
   }
 
   &::-webkit-scrollbar {
-    width: 5px;
+    width: 10px;
     height: 0;
+    background: transparent;
   }
   &::-webkit-scrollbar-button {
     display: none;
   }
   &::-webkit-scrollbar-track {
+    margin-block: 4px;
     background: transparent;
   }
   &::-webkit-scrollbar-thumb {
-    border-radius: 4px;
+    border: 3px solid transparent;
+    border-radius: 999px;
     background: var(--ap-scrollbar-thumb, rgba(91, 91, 91, 0.28));
+    background-clip: padding-box;
   }
   &::-webkit-scrollbar-thumb:hover {
-    background: var(--ap-scrollbar-thumb-hover, rgba(91, 91, 91, 0.46));
+    background-color: var(--ap-scrollbar-thumb-hover, rgba(91, 91, 91, 0.46));
   }
 }
 

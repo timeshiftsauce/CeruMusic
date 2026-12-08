@@ -53,6 +53,7 @@ jest.mock('../../plugin/index', () => ({
     getPluginById: (id: string) => mockGetPluginById(id)
   }
 }))
+const mockGetLyric = jest.fn<(args: any) => Promise<unknown>>()
 jest.mock('../../musicSdk/service', () => ({
   __esModule: true,
   default: (source: string) => ({
@@ -61,7 +62,7 @@ jest.mock('../../musicSdk/service', () => ({
     getPlaylistDetail: jest.fn(async () => ({ list: [], total: 0 })),
     getLeaderboards: jest.fn(async () => []),
     getLeaderboardDetail: jest.fn(async () => ({ list: [] })),
-    getLyric: jest.fn(async () => ({ lyric: '[00:01.00]测试歌词' })),
+    getLyric: mockGetLyric,
     getHotComment: jest.fn(async () => ({ comments: [], total: 0 })),
     getComment: jest.fn(async () => ({ comments: [], total: 0 }))
   })
@@ -155,7 +156,8 @@ import {
 import {
   buildDynamicPluginToolSpecs,
   createExecutableToolSet,
-  listAllToolDescriptors
+  listAllToolDescriptors,
+  type ToolRuntimeCallbacks
 } from '../ToolRegistry'
 
 const tempDirs: string[] = []
@@ -171,6 +173,7 @@ afterEach(() => {
   mockSnapshotPlugins.mockReturnValue([])
   mockInvokeV2Action.mockClear()
   mockSearchBySource.mockReset()
+  mockGetLyric.mockReset()
   mockDownloadUpdate.mockClear()
   mockSearchBySource.mockResolvedValue({ list: [], total: 0 })
   for (const dir of tempDirs.splice(0)) {
@@ -459,6 +462,49 @@ describe('Ceru Agent Core Architecture', () => {
       { ping: 1 },
       expect.anything()
     )
+  })
+
+  test('music_get_lyrics reads the current lyrics and only asks the song source when needed', async () => {
+    const song = { songmid: '1', name: '夜曲', singer: '周杰伦', source: 'wy' }
+    const invokeRendererTool = jest.fn<ToolRuntimeCallbacks['invokeRendererTool']>(async () => ({
+      result: {
+        rawSong: song,
+        crlyric: {
+          lines: [{ text: '已加载的原词', translations: [{ text: '已加载的翻译' }] }]
+        }
+      }
+    }))
+    const { tools } = createExecutableToolSet(DEFAULT_AGENT_CONFIG, {
+      invokeRendererTool,
+      getLiveContext: () => null
+    })
+    const read = (input: { trackKey?: string } = {}) =>
+      (tools.music_get_lyrics as any).execute(input, { toolCallId: 'lyrics', messages: [] })
+
+    await expect(read()).resolves.toMatchObject({
+      hasLyrics: true,
+      lyrics: '已加载的原词\n\n【翻译歌词】\n已加载的翻译'
+    })
+    expect(invokeRendererTool).toHaveBeenCalledTimes(1)
+    expect(invokeRendererTool).toHaveBeenLastCalledWith('music_get_current_lyrics', {}, undefined)
+    expect(mockGetLyric).not.toHaveBeenCalled()
+
+    invokeRendererTool.mockResolvedValue({ result: { rawSong: song } })
+    mockGetLyric.mockResolvedValueOnce({ crlyric: { lines: [], plainText: '音源的歌词' } })
+    await expect(read()).resolves.toMatchObject({ hasLyrics: true, lyrics: '音源的歌词' })
+    expect(mockGetLyric).toHaveBeenCalledTimes(1)
+    expect(mockGetLyric).toHaveBeenLastCalledWith({ songInfo: song })
+
+    mockGetLyric.mockResolvedValueOnce({ error: '获取失败' })
+    await expect(read()).resolves.toMatchObject({ hasLyrics: false, lyrics: '暂无歌词内容' })
+
+    invokeRendererTool.mockClear()
+    mockGetLyric.mockClear()
+    await expect(read({ trackKey: 'invalid' })).resolves.toMatchObject({
+      error: '未找到指定的曲目'
+    })
+    expect(invokeRendererTool).not.toHaveBeenCalled()
+    expect(mockGetLyric).not.toHaveBeenCalled()
   })
 
   test('music_batch_search prefers authentic originals over accompaniments and falls back across sources', async () => {

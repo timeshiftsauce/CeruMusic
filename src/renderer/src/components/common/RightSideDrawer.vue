@@ -11,6 +11,8 @@ const props = withDefaults(
     visible: boolean
     drawerId: RightSideDrawerId
     size?: string
+    animateSize?: boolean
+    reservePlayerSpace?: boolean
     zIndex?: number
     destroyOnClose?: boolean
     frosted?: boolean
@@ -18,6 +20,8 @@ const props = withDefaults(
   }>(),
   {
     size: 'min(440px, calc(100vw - 24px))',
+    animateSize: false,
+    reservePlayerSpace: true,
     zIndex: 1900,
     destroyOnClose: false,
     frosted: false,
@@ -180,6 +184,8 @@ const panelClasses = computed(() =>
   [
     'ceru-rsd-panel',
     props.frosted ? 'is-frosted-glass' : 'is-solid-surface',
+    props.animateSize && 'has-size-transition',
+    !props.reservePlayerSpace && 'without-player-space',
     isFullPlayImmersive.value && 'is-fullscreen-immersive',
     isRestingClosed.value && !props.visible && 'is-resting-closed',
     props.drawerClass
@@ -240,7 +246,19 @@ const panelClasses = computed(() =>
   transition:
     background-color 0.26s ease,
     box-shadow 0.26s ease,
-    color 0.26s ease;
+    color 0.26s ease,
+    width var(--ceru-drawer-size-duration, 0s) cubic-bezier(0.22, 1, 0.36, 1),
+    bottom var(--ceru-drawer-size-duration, 0s) cubic-bezier(0.22, 1, 0.36, 1);
+
+  &.without-player-space {
+    bottom: 8px;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    &.has-size-transition {
+      --ceru-drawer-size-duration: 0.28s;
+    }
+  }
 
   &.is-resting-closed {
     visibility: hidden;

@@ -125,24 +125,31 @@ function isInternalPluginAction(actionId: string, descriptor: any): boolean {
   return pagePredicates.has(actionId)
 }
 
-function extractLyricText(lyricRes: any): string {
-  if (!lyricRes) return ''
-  if (typeof lyricRes === 'string') return lyricRes.slice(0, 8000)
-  if (typeof lyricRes.lyric === 'string' && lyricRes.lyric.trim()) {
-    const tlyric =
-      typeof lyricRes.tlyric === 'string' && lyricRes.tlyric.trim()
-        ? `\n\n【翻译歌词】\n${lyricRes.tlyric}`
-        : ''
-    return (lyricRes.lyric + tlyric).slice(0, 9000)
-  }
-  if (Array.isArray(lyricRes.lines) && lyricRes.lines.length > 0) {
-    return lyricRes.lines
-      .map((l: any) => String(l.text || '').trim())
+type LyricDocument = Partial<
+  Pick<import('@shiqianjiang/ceru-plugin-sdk').CrLyric, 'plainText' | 'lines'>
+>
+
+function extractLyricText(
+  result?: (LyricDocument & { crlyric?: LyricDocument; lyric?: string; tlyric?: string }) | string
+): string {
+  if (!result) return ''
+  if (typeof result === 'string') return result.trim().slice(0, 9000)
+  const document = result.crlyric ?? result
+  const lines = Array.isArray(document.lines) ? document.lines : []
+  const originals = lines
+    .map((line) => line.text?.trim() || line.words?.map((word) => word.text).join('').trim())
+    .filter(Boolean)
+  const original = originals.join('\n') || document.plainText?.trim() || result.lyric?.trim()
+  if (!original) return ''
+  const translation =
+    lines
+      .flatMap((line) => {
+        const alternatives = line.translations?.map((entry) => entry.text.trim()).filter(Boolean)
+        return alternatives?.length ? alternatives : [line.translation?.trim()]
+      })
       .filter(Boolean)
-      .join('\n')
-      .slice(0, 9000)
-  }
-  return JSON.stringify(lyricRes).slice(0, 4000)
+      .join('\n') || result.tlyric?.trim()
+  return (translation ? `${original}\n\n【翻译歌词】\n${translation}` : original).slice(0, 9000)
 }
 
 /**
@@ -1742,7 +1749,7 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
       name: 'music_get_lyrics',
       title: '读取歌曲歌词',
       description:
-        '拉取指定 trackKey 或当前正在播放曲目（省略 trackKey 时）的完整歌词与翻译文本。解读歌词或写乐评前必须先调用。',
+        '读取当前曲目或指定曲目的歌词与翻译。用户说“这首歌”时直接省略 trackKey，一次即可读取播放器已加载的歌词，缺失时会尝试从该曲目的音源获取。只看或解读歌词时用此工具即可。',
       category: 'search',
       risk: 'read',
       defaultPolicy: 'auto',
@@ -1752,19 +1759,28 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
         trackKey: z.string().optional().describe('曲目 trackKey；不传则自动读取当前正在播放的歌曲')
       }),
       run: async ({ trackKey }, { abortSignal }) => {
-        let song = trackKey ? trackVault.resolve(trackKey) : null
-        if (!song) {
-          const stateRes = await requireCallbacks().invokeRendererTool(
-            'player_get_state',
+        let song = trackKey === undefined ? null : trackVault.resolve(trackKey)
+        let text = ''
+        if (trackKey === undefined) {
+          const current = await requireCallbacks().invokeRendererTool(
+            'music_get_current_lyrics',
             {},
             abortSignal
           )
-          song = (stateRes.result as any)?.rawSong
+          const snapshot = current.result as
+            | { rawSong: ReturnType<typeof trackVault.resolve>; crlyric?: LyricDocument }
+            | undefined
+          song = snapshot?.rawSong ?? null
+          text = extractLyricText(snapshot?.crlyric)
         }
-        if (!song) throw new Error('当前没有正在播放的歌曲，且未传入有效的 trackKey')
-        const targetSource = String(song.source || resolveOnlineSource().id)
-        const lyricData = await musicSdkMain(targetSource).getLyric({ songInfo: song })
-        const text = extractLyricText(lyricData)
+        if (!song) {
+          throw new Error(trackKey === undefined ? '当前播放器没有曲目' : '未找到指定的曲目')
+        }
+        if (!text) {
+          const targetSource = String(song.source || resolveOnlineSource().id)
+          const lyricData = await musicSdkMain(targetSource).getLyric({ songInfo: song })
+          text = extractLyricText(lyricData)
+        }
         return {
           llmOutput: {
             song: `${song.name} - ${song.singer}`,
@@ -4421,7 +4437,7 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
       name: 'web_search',
       title: '在线联网搜索',
       description:
-        '无需 API Key 的高可靠多源在线搜索（仅保留 100% 实测免验证码稳定源：中英维基百科 API、Apple Music / iTunes 官方 API、MusicBrainz 开放唱片库 API、Bangumi 番组计划 API、360搜索，并支持可选自建 SearXNG 实例）。不仅用于搜实时资讯，还可检索新番/影视/游戏官方 OST 曲目表、歌手近期演唱会歌单(Setlist)、音乐奖项最新榜单、专辑幕后考据与歌词典故核验。注意：query 请保持 2~4 个紧凑核心词；要在澜音里找可播放音频请搭配 music_search / music_batch_search。',
+        '查询或补充网页上的公开信息，例如实时资讯、演唱会歌单或歌曲创作背景。对回答有实质帮助时可以主动使用。查看或解读当前歌词先用 music_get_lyrics，找可播放曲目先用 music_search / music_batch_search。query 保持 2~4 个核心词，已有足够信息就直接回答，避免重复搜索。',
       category: 'web',
       risk: 'read',
       defaultPolicy: 'auto',

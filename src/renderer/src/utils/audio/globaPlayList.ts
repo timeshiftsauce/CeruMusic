@@ -18,6 +18,7 @@ import {
 import { waitForAudioReady, parseInterval } from './audioHelpers'
 import { createPlaybackFallback, notePlaybackThrottle } from './playbackFallback'
 import { crossfadeManager } from './crossfade'
+import { finishSleepTimerAtTrackEnd } from '@renderer/services/agent/sleepTimer'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 
 const controlAudio = ControlAudioStore()
@@ -882,6 +883,11 @@ const playNextAutoNow = async (selected?: SongList) => {
 }
 
 const playNextAuto = () => {
+  if (finishSleepTimerAtTrackEnd()) {
+    cancelPendingAutoNext()
+    mediaSessionController.updatePlaybackState('paused')
+    return
+  }
   cancelPendingAutoNext(true)
   if (list.value.length === 0) return
 

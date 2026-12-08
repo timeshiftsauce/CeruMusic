@@ -483,6 +483,7 @@ onBeforeUnmount(() => {
 }
 
 .ap-prose {
+  user-select: text;
   font-size: 13.5px;
   line-height: 1.68;
   letter-spacing: 0.004em;

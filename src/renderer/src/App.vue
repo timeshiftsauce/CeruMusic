@@ -109,7 +109,7 @@ watch(
         void appEntryQueue.enqueue('onboarding:xiaojiang-upgrade', async () => {
           await new Promise((resolve) => setTimeout(resolve, 420))
           if (shouldAutoShowXiaojiangUpgrade()) {
-            await openXiaojiangUpgradeGuide()
+            await openXiaojiangUpgradeGuide({ automatic: true })
           }
         })
       }

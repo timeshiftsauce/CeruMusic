@@ -23,6 +23,12 @@ const badgeClearedMilestone = ref<string>(
 )
 
 export const xiaojiangUpgradeDialogOpen = ref(false)
+const returnHintVisible = ref(false)
+export const showXiaojiangReturnHint = computed(() => returnHintVisible.value)
+
+let automaticGuide = false
+let returnHintPending = false
+let returnHintTimer: ReturnType<typeof setTimeout> | undefined
 let pendingDialogResolvers: Array<() => void> = []
 
 export function shouldAutoShowXiaojiangUpgrade(
@@ -74,14 +80,17 @@ export function clearXiaojiangUpgradeBadge(
  * Opens the Xiaojiang upgrade tour modal and resolves once the user closes or acts on it,
  * matching `appEntryQueue`'s FIFO completion contract.
  */
-export function openXiaojiangUpgradeGuide(): Promise<void> {
+export function openXiaojiangUpgradeGuide({ automatic = false } = {}): Promise<void> {
+  if (!xiaojiangUpgradeDialogOpen.value) automaticGuide = automatic
   xiaojiangUpgradeDialogOpen.value = true
   return new Promise<void>((resolve) => {
     pendingDialogResolvers.push(resolve)
   })
 }
 
-export function closeXiaojiangUpgradeGuide(clearBadge = false): void {
+export function closeXiaojiangUpgradeGuide(clearBadge = false): boolean {
+  const wasAutomatic = automaticGuide
+  automaticGuide = false
   if (clearBadge) {
     clearXiaojiangUpgradeBadge()
   } else {
@@ -92,4 +101,26 @@ export function closeXiaojiangUpgradeGuide(clearBadge = false): void {
   for (const resolve of resolvers) {
     resolve()
   }
+  return wasAutomatic
+}
+
+export function armXiaojiangReturnHint(): void {
+  returnHintPending = true
+}
+
+export function updateXiaojiangReturnHint(drawerOpen: boolean): void {
+  if (drawerOpen) {
+    clearTimeout(returnHintTimer)
+    returnHintVisible.value = false
+    return
+  }
+  if (!returnHintPending) return
+  returnHintPending = false
+  // Let the drawer slide out before drawing attention back to its entry.
+  returnHintTimer = setTimeout(() => {
+    returnHintVisible.value = true
+    returnHintTimer = setTimeout(() => {
+      returnHintVisible.value = false
+    }, 5500)
+  }, 240)
 }

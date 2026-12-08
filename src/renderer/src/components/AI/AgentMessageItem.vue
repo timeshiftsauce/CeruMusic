@@ -649,7 +649,7 @@ async function copyReply(): Promise<void> {
   flex-direction: column;
   width: 100%;
   font-family: var(--ap-font);
-  user-select: text;
+  user-select: none;
 
   &.is-user {
     align-items: flex-end;
@@ -670,6 +670,7 @@ async function copyReply(): Promise<void> {
 
   p {
     margin: 0;
+    user-select: text;
     font-size: 13.5px;
     line-height: 1.54;
     letter-spacing: -0.005em;

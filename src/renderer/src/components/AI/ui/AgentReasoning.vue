@@ -258,7 +258,8 @@ watch(html, () => {
   border-left: 1.5px solid var(--ap-hairline);
   max-height: 320px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
   transition: border-color 0.3s ease;
 
   // 流式时只露出最近几行，顶部渐隐，像在「偷看」小酱的思路
@@ -270,18 +271,29 @@ watch(html, () => {
   }
 
   &::-webkit-scrollbar {
-    width: 5px;
-  }
-  &::-webkit-scrollbar-track {
+    width: 10px;
     background: transparent;
   }
+  &::-webkit-scrollbar-track {
+    margin-block: 4px;
+    background: transparent;
+  }
+  &::-webkit-scrollbar-button {
+    display: none;
+  }
   &::-webkit-scrollbar-thumb {
-    border-radius: 4px;
+    border: 3px solid transparent;
+    border-radius: 999px;
     background: var(--ap-scrollbar-thumb, rgba(91, 91, 91, 0.28));
+    background-clip: padding-box;
+  }
+  &::-webkit-scrollbar-thumb:hover {
+    background-color: var(--ap-scrollbar-thumb-hover, rgba(91, 91, 91, 0.46));
   }
 }
 
 .ap-reasoning-prose {
+  user-select: text;
   color: var(--ap-text-2);
   font-size: 12.5px;
   line-height: 1.62;

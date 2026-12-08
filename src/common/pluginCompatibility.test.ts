@@ -1,6 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
 import {
-  HOST_API_VERSION,
   HOST_LOGIC_RUNTIME,
   evaluatePluginCompatibility,
   isValidSemver,
@@ -13,7 +12,7 @@ import {
 
 const currentHost: HostEnvironment = {
   appVersion: '2.7.0',
-  hostApi: HOST_API_VERSION,
+  hostApi: '3.2.0',
   logicRuntime: HOST_LOGIC_RUNTIME
 }
 
@@ -88,10 +87,10 @@ describe('evaluatePluginCompatibility', () => {
     expect(newerApp.shortReason).toBe('需升级澜音')
     expect(newerApp.reasons[0]).toContain('>=2.8.0')
 
-    const newerKernel = evaluatePluginCompatibility({ hostApi: '^3.2.0' }, 3, currentHost)
+    const newerKernel = evaluatePluginCompatibility({ hostApi: '^3.3.0' }, 3, currentHost)
     expect(newerKernel.compatible).toBe(false)
     expect(newerKernel.shortReason).toBe('内核版本不满足')
-    expect(newerKernel.reasons[0]).toContain('^3.2.0')
+    expect(newerKernel.reasons[0]).toContain('^3.3.0')
 
     const unparseableFutureSyntax = evaluatePluginCompatibility(
       { appVersion: 'future-range:3' },

@@ -27,6 +27,7 @@ import { gsap } from 'gsap'
 import { useAgentStore } from '@renderer/store/Agent'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 import {
+  armXiaojiangReturnHint,
   closeXiaojiangUpgradeGuide,
   xiaojiangUpgradeDialogOpen
 } from '@renderer/services/xiaojiangOnboarding'
@@ -83,14 +84,15 @@ async function ensureStoreReady(): Promise<void> {
   }
 }
 
-async function launchWithDraftPrompt(prompt: string): Promise<void> {
-  closeXiaojiangUpgradeGuide(true)
+async function launchXiaojiang(prompt?: string): Promise<void> {
+  const fromAutomaticGuide = closeXiaojiangUpgradeGuide(true)
   await ensureStoreReady()
   if (agentStore.config.enabled === false) {
     void router.push({ path: '/settings', query: { category: 'ai' } })
     return
   }
-  agentStore.setComposerDraft(prompt)
+  if (prompt) agentStore.setComposerDraft(prompt)
+  if (fromAutomaticGuide) armXiaojiangReturnHint()
   agentStore.openDrawer('chat', false)
 }
 
@@ -100,16 +102,6 @@ function openXiaojiangSettings(section?: 'ai-skills-manage' | 'ai-tools-manage')
     path: '/settings',
     query: section ? { category: 'ai', section } : { category: 'ai' }
   })
-}
-
-async function handlePrimaryExplore(): Promise<void> {
-  closeXiaojiangUpgradeGuide(true)
-  await ensureStoreReady()
-  if (agentStore.config.enabled === false) {
-    void router.push({ path: '/settings', query: { category: 'ai' } })
-    return
-  }
-  agentStore.openDrawer('chat', false)
 }
 
 function handleDismissLater(): void {
@@ -376,8 +368,8 @@ onBeforeUnmount(() => {
                 class="xj-bento-card xj-stagger"
                 role="button"
                 tabindex="0"
-                @click="launchWithDraftPrompt(item.defaultPrompt)"
-                @keydown.enter.prevent="launchWithDraftPrompt(item.defaultPrompt)"
+                @click="launchXiaojiang(item.defaultPrompt)"
+                @keydown.enter.prevent="launchXiaojiang(item.defaultPrompt)"
               >
                 <div class="xj-card-top">
                   <div
@@ -408,7 +400,7 @@ onBeforeUnmount(() => {
                     :key="chip.label"
                     type="button"
                     class="xj-sub-chip"
-                    @click.stop="launchWithDraftPrompt(chip.prompt || item.defaultPrompt)"
+                    @click.stop="launchXiaojiang(chip.prompt || item.defaultPrompt)"
                   >
                     {{ chip.label }}
                   </button>
@@ -441,7 +433,7 @@ onBeforeUnmount(() => {
               <button type="button" class="xj-btn xj-btn-ghost" @click="handleDismissLater">
                 稍后再看
               </button>
-              <button type="button" class="xj-btn xj-btn-primary" @click="handlePrimaryExplore">
+              <button type="button" class="xj-btn xj-btn-primary" @click="launchXiaojiang()">
                 <span>{{ primaryCtaLabel }}</span>
                 <ArrowRight :size="14" />
               </button>
@@ -533,15 +525,32 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 1;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 24px 24px 18px;
+  overscroll-behavior-y: contain;
+  padding: 24px 18px 18px 24px;
+  scrollbar-width: auto;
+  scrollbar-color: auto;
 
   &::-webkit-scrollbar {
-    width: 6px;
+    width: 12px;
+  }
+  &::-webkit-scrollbar-track {
+    margin-block: 48px 8px;
+    background: transparent;
   }
   &::-webkit-scrollbar-thumb {
     border-radius: 999px;
-    background: var(--ap-scrollbar-thumb, rgba(128, 128, 128, 0.24));
+    border: 4px solid transparent;
+    background: var(--ap-fill-hover, rgba(118, 118, 128, 0.24));
+    background-clip: padding-box;
+  }
+  &::-webkit-scrollbar-thumb:hover,
+  &::-webkit-scrollbar-thumb:active {
+    background-color: var(--ap-text-3, rgba(118, 118, 128, 0.5));
+  }
+  &::-webkit-scrollbar-button {
+    display: none;
   }
 }
 

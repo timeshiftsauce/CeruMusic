@@ -1,11 +1,14 @@
-import { describe, expect, test } from '@jest/globals'
+import { describe, expect, jest, test } from '@jest/globals'
 import {
+  armXiaojiangReturnHint,
   clearXiaojiangUpgradeBadge,
   closeXiaojiangUpgradeGuide,
   isXiaojiangUpgradeBadgeActive,
   markXiaojiangUpgradeModalSeen,
   openXiaojiangUpgradeGuide,
   shouldAutoShowXiaojiangUpgrade,
+  showXiaojiangReturnHint,
+  updateXiaojiangReturnHint,
   XIAOJIANG_BADGE_CLEARED_KEY,
   XIAOJIANG_MODAL_SEEN_KEY,
   XIAOJIANG_UPGRADE_MILESTONE,
@@ -54,9 +57,50 @@ describe('xiaojiangOnboarding (post-update guide & unread topbar badge)', () => 
     expect(xiaojiangUpgradeDialogOpen.value).toBe(true)
     expect(resolved).toBe(false)
 
-    closeXiaojiangUpgradeGuide(true)
+    expect(closeXiaojiangUpgradeGuide(true)).toBe(false)
     await pending
     expect(xiaojiangUpgradeDialogOpen.value).toBe(false)
     expect(resolved).toBe(true)
+  })
+
+  test('shows the return hint after closing the drawer from the automatic guide only once', async () => {
+    jest.useFakeTimers()
+    try {
+      const guide = openXiaojiangUpgradeGuide({ automatic: true })
+      expect(closeXiaojiangUpgradeGuide(true)).toBe(true)
+      await guide
+      armXiaojiangReturnHint()
+      updateXiaojiangReturnHint(true)
+      jest.runOnlyPendingTimers()
+      expect(showXiaojiangReturnHint.value).toBe(false)
+
+      updateXiaojiangReturnHint(false)
+      expect(showXiaojiangReturnHint.value).toBe(false)
+      jest.advanceTimersByTime(240)
+      expect(showXiaojiangReturnHint.value).toBe(true)
+      jest.advanceTimersByTime(5500)
+      expect(showXiaojiangReturnHint.value).toBe(false)
+
+      updateXiaojiangReturnHint(true)
+      updateXiaojiangReturnHint(false)
+      jest.runOnlyPendingTimers()
+      expect(showXiaojiangReturnHint.value).toBe(false)
+    } finally {
+      updateXiaojiangReturnHint(true)
+      jest.useRealTimers()
+    }
+  })
+
+  test('reopening the drawer cancels a pending hint', () => {
+    jest.useFakeTimers()
+    try {
+      armXiaojiangReturnHint()
+      updateXiaojiangReturnHint(false)
+      updateXiaojiangReturnHint(true)
+      jest.runOnlyPendingTimers()
+      expect(showXiaojiangReturnHint.value).toBe(false)
+    } finally {
+      jest.useRealTimers()
+    }
   })
 })

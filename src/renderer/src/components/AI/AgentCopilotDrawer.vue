@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Clock,
   ListMusic,
+  Maximize2,
+  Minimize2,
   PenLine,
   Plus,
   RefreshCw,
@@ -44,11 +46,19 @@ import './ui/shadcn.scss'
 type DrawerView = 'chat' | 'history' | 'setup'
 
 const router = useRouter()
+const hasPlayerBar = computed(() =>
+  router.currentRoute.value.matched.some((route) => route.name === 'home')
+)
 const agentStore = useAgentStore()
 const audioStore = ControlAudioStore()
 const playStatus = useGlobalPlayStatusStore()
 
 const inputDraft = ref('')
+const isExpanded = ref(false)
+const drawerSize = computed(() =>
+  isExpanded.value ? 'min(860px, calc(100vw - 24px))' : 'min(420px, calc(100vw - 24px))'
+)
+const drawerSizeLabel = computed(() => (isExpanded.value ? '恢复抽屉宽度' : '放大聊天面板'))
 const activeView = ref<DrawerView>('chat')
 const manualSetupRequested = ref(false)
 const viewSlideName = ref<'ap-view-push' | 'ap-view-pop'>('ap-view-push')
@@ -487,7 +497,13 @@ function handleViewportScroll(): void {
 function bindScrollLayoutObserver(): void {
   scrollLayoutObserver?.disconnect()
   if (typeof ResizeObserver === 'undefined') return
-  scrollLayoutObserver = new ResizeObserver(() => {
+  let composerWidth = 0
+  scrollLayoutObserver = new ResizeObserver((entries) => {
+    const composer = entries.find((entry) => entry.target === composerAreaRef.value)
+    if (composer && composer.contentRect.width !== composerWidth) {
+      composerWidth = composer.contentRect.width
+      if (inputDraft.value) adjustHeight()
+    }
     if (activeView.value === 'chat' && isPinnedToBottom.value) {
       startSmoothFollow()
     } else if (messagesViewport.value) {
@@ -695,7 +711,9 @@ onBeforeUnmount(() => {
   <RightSideDrawer
     v-model:visible="agentStore.drawerOpen"
     drawer-id="agent"
-    size="min(420px, calc(100vw - 24px))"
+    :size="drawerSize"
+    animate-size
+    :reserve-player-space="hasPlayerBar"
     :z-index="1900"
     :frosted="true"
     drawer-class="xiaojiang-drawer"
@@ -771,6 +789,18 @@ onBeforeUnmount(() => {
               </ShButton>
             </ShTooltip>
           </template>
+
+          <ShTooltip :content="drawerSizeLabel">
+            <ShButton
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="drawerSizeLabel"
+              @click="isExpanded = !isExpanded"
+            >
+              <Minimize2 v-if="isExpanded" :size="15" />
+              <Maximize2 v-else :size="15" />
+            </ShButton>
+          </ShTooltip>
 
           <ShTooltip content="关闭">
             <ShButton
@@ -992,12 +1022,13 @@ onBeforeUnmount(() => {
               ></textarea>
 
               <Transition name="ap-btn-pop">
-                <AgentReasoningPicker
-                  v-if="reasoningControlEnabled"
-                  :model-value="agentStore.config.reasoningLevel ?? 'auto'"
-                  :profile="agentStore.reasoningProfile"
-                  @update:model-value="onReasoningLevelChange"
-                />
+                <span v-if="reasoningControlEnabled" class="capsule-reasoning">
+                  <AgentReasoningPicker
+                    :model-value="agentStore.config.reasoningLevel ?? 'auto'"
+                    :profile="agentStore.reasoningProfile"
+                    @update:model-value="onReasoningLevelChange"
+                  />
+                </span>
               </Transition>
 
               <Transition name="ap-btn-pop" mode="out-in">
@@ -1034,16 +1065,28 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped lang="scss">
+:global(.xiaojiang-drawer.is-frosted-glass:not(.is-fullscreen-immersive)) {
+  background-color: color-mix(in srgb, var(--ap-surface) 85%, transparent);
+  backdrop-filter: saturate(180%) blur(28px);
+  -webkit-backdrop-filter: saturate(180%) blur(28px);
+}
+
 .ap-sheet {
   position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
   font-family: var(--ap-font);
+  user-select: none;
   color: var(--ap-text);
   background: transparent;
   overflow: hidden;
   -webkit-app-region: no-drag;
+
+  :deep(input),
+  :deep(textarea) {
+    user-select: text;
+  }
 }
 
 /**
@@ -1252,6 +1295,11 @@ onBeforeUnmount(() => {
 .ap-stage-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px);
+}
+
+.capsule-reasoning {
+  display: inline-flex;
+  flex-shrink: 0;
 }
 
 .ap-btn-pop-enter-active,

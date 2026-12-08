@@ -4,7 +4,10 @@ import type { Router } from 'vue-router'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { MessagePlugin } from '@renderer/plugin/notifications'
-import { clearXiaojiangUpgradeBadge } from '@renderer/services/xiaojiangOnboarding'
+import {
+  clearXiaojiangUpgradeBadge,
+  updateXiaojiangReturnHint
+} from '@renderer/services/xiaojiangOnboarding'
 import {
   collectAgentLiveContext,
   executeRendererAgentTool
@@ -61,6 +64,7 @@ export interface PendingPromptItem {
 export const useAgentStore = defineStore('ceru-agent', () => {
   // UI presentation states
   const drawerOpen = ref(false)
+  watch(drawerOpen, updateXiaojiangReturnHint, { flush: 'sync' })
   const expandedStudio = ref(false)
   const activeTab = ref<AgentPanelTab>('chat')
   const showSessionDrawer = ref(false)
