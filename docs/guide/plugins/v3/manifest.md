@@ -30,7 +30,7 @@ title: Manifest 与页面入口
 | `entry.logic`、`entry.views` | 逻辑和视图模块。视图类型为 `component`、`web` 或 `native`，可定义标题、弹窗展示与打开/关闭动作。 |
 | `entry.share` | 独立分享解析入口，可用 `configKeys` 指定可读配置。 |
 | `entry.server`、`entry.native` | 沙箱服务或完全信任运行时，以及平台原生模块。普通页面、音源和请求不需要这些能力。 |
-| `provides` | 插件提供的 actions、providers、accounts、importers、lyricConverters、services、guestAdapters。每项 ID 须对应实际逻辑。 |
+| `provides` | 插件提供的 actions、aiTools（具名 AI 工具）、aiSkills（插件专属 AI 技能）、providers、accounts、importers、lyricConverters、services、guestAdapters。每项 ID 须对应实际逻辑或资源，AI 接入详见[向 AI Agent 提供具名工具与 Skill](./ai-agent)。 |
 | `uses.permissions`、`uses.plugins` | 模块要使用的权限和服务依赖。声明后仍需满足宿主授权与版本要求。 |
 | `ui.pages`、`ui.homeSections` | 自定义页面和原生区块。首页歌单或榜单数据用 homeSections，完整页面用 pages。 |
 | `ui.slots`、`ui.menus`、`ui.styles` | 在受支持的宿主位置加内容、菜单或样式，按范围声明。 |

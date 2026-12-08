@@ -15,6 +15,7 @@ const pending = new Map<
 >()
 let names = new Set<string>(),
   revision = -1,
+  lyricsRevision = -1,
   announce = true
 export const interceptsAdvance = () => names.has('player.next')
 export const interceptsShuffle = () => names.has('queue.shuffle')
@@ -26,7 +27,10 @@ export const interceptsSearchResults = () => names.has('search.results')
 export const resolveSearchQuery = (query:string,sourceId:string) => names.has('search.query')
   ? desktopBridge.api.plugins.searchQuery({query,sourceId,kinds:['track','playlist']})
   : Promise.resolve(query)
-export function bindPlaybackOperations(onAdvanceEnabled?: () => void) {
+export function bindPlaybackOperations(
+  onAdvanceEnabled?: () => void,
+  onLyricsHookChanged?: () => void
+) {
   let bound = true
   const update = (snapshot: import('@common/pluginHookControls').HookSnapshot) => {
     if (bound && snapshot.revision >= revision) {
@@ -34,6 +38,25 @@ export function bindPlaybackOperations(onAdvanceEnabled?: () => void) {
       const previousNames = names
       names = new Set(snapshot.names)
       if (['player.next','queue.shuffle','player.queueEnded'].some(name=>!previousNames.has(name) && names.has(name))) onAdvanceEnabled?.()
+      const hasLyricHooks = names.has('lyrics.load') || names.has('lyrics.transform')
+      const nextLyricsRevision =
+        typeof snapshot.lyricsRevision === 'number'
+          ? snapshot.lyricsRevision
+          : hasLyricHooks
+            ? 1
+            : 0
+      if (lyricsRevision === -1) {
+        lyricsRevision = nextLyricsRevision
+        if (hasLyricHooks) onLyricsHookChanged?.()
+      } else if (
+        nextLyricsRevision !== lyricsRevision ||
+        (['lyrics.load', 'lyrics.transform'] as const).some(
+          (name) => previousNames.has(name) !== names.has(name)
+        )
+      ) {
+        lyricsRevision = nextLyricsRevision
+        onLyricsHookChanged?.()
+      }
       announce = snapshot.announce !== false
     }
   }
@@ -44,6 +67,7 @@ export function bindPlaybackOperations(onAdvanceEnabled?: () => void) {
     off()
     names.clear()
     revision = -1
+    lyricsRevision = -1
     pending.clear()
   }
 }
@@ -104,21 +128,25 @@ function selection(songs: SongList[], queue: SongList[]) {
 }
 export async function announcePluginOperation(handledBy: string[], undo?: () => Promise<unknown>) {
   if (!announce || !handledBy.length) return
-  const [{ MessagePlugin }, { h }] = await Promise.all([import('tdesign-vue-next'), import('vue')])
+  const { MessagePlugin } = await import('./notifications')
   const message = '已由 ' + handledBy.join('、') + ' 处理'
-  if (!undo) { void MessagePlugin.info(message); return }
+  if (!undo) {
+    void MessagePlugin.info(message)
+    return
+  }
   let used = false
   void MessagePlugin.info({
+    content: message,
+    description: '可随时撤回本次插件处理的操作',
     duration: 6000,
-    content: () => h('span', [message, ' ', h('button', {
-      type: 'button',
-      onClick(event: MouseEvent) {
+    action: {
+      label: '撤销',
+      onClick: () => {
         if (used) return
         used = true
-        ;(event.currentTarget as HTMLButtonElement).disabled = true
-        void undo().catch(reason => MessagePlugin.error(String(reason)))
+        void undo().catch((reason) => MessagePlugin.error(String(reason)))
       }
-    }, '撤销本次')])
+    }
   })
 }
 async function dispatch<Name extends PlaybackOperationName>(

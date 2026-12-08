@@ -809,3 +809,117 @@ export function getDownloadedUpdatePath(updateInfo?: UpdateInfo): string | null 
   } catch {}
   return null
 }
+
+export interface AgentUpdateTaskSnapshot {
+  id: string
+  status: string
+  progress: number
+  downloadedSize: number
+  totalSize: number
+}
+
+export function getAppVersionSnapshot() {
+  let activeUpdateTask: AgentUpdateTaskSnapshot | null = null
+  try {
+    const tasks = downloadManager.getTasks() || []
+    const found = tasks.find((t: any) => t?.songInfo?.source === 'update')
+    if (found) {
+      activeUpdateTask = {
+        id: found.id,
+        status: String(found.status),
+        progress: Number(found.progress || 0),
+        downloadedSize: Number(found.downloadedSize || 0),
+        totalSize: Number(found.totalSize || 0)
+      }
+    }
+  } catch {}
+
+  return {
+    appName: 'Ceru Music (澜音)',
+    version: app.getVersion(),
+    isPackaged: app.isPackaged,
+    platform: process.platform,
+    arch: process.arch,
+    normalizedArch: CLIENT_ARCH,
+    electronVersion: process.versions.electron,
+    chromeVersion: process.versions.chrome,
+    nodeVersion: process.versions.node,
+    currentMode,
+    currentMirror: currentMirror || 'direct',
+    isDifferentialDownloading,
+    differentialReady,
+    downloadProgress: { ...downloadProgress },
+    downloadedPath: getDownloadedUpdatePath(),
+    activeUpdateTask,
+    cachedUpdateInfo: currentUpdateInfo
+  }
+}
+
+/**
+ * 供内置 AI Agent 静默查询更新元数据（与 checkForUpdates 完全同源复用 Hazel + blockmap 判定 + 镜像池刷新，
+ * 但不主动广播 auto-updater:update-available 以免在对话卡片上方重复弹出旧版全局 Modal）。
+ */
+export async function checkForUpdatesForAgent(): Promise<{
+  currentVersion: string
+  hasUpdate: boolean
+  updateInfo: UpdateInfo | null
+  supportsDifferential: boolean
+  downloadedPath: string | null
+  isDifferentialDownloading: boolean
+  differentialReady: boolean
+  downloadProgress: { percent: number; transferred: number; total: number }
+  activeUpdateTask: AgentUpdateTaskSnapshot | null
+  availableMirrorCount: number
+}> {
+  const currentVersion = app.getVersion()
+  try {
+    const hazelInfo = await fetchHazelUpdateInfo()
+    if (!hazelInfo || !isNewerVersion(hazelInfo.name, currentVersion)) {
+      const snap = getAppVersionSnapshot()
+      return {
+        currentVersion,
+        hasUpdate: false,
+        updateInfo: null,
+        supportsDifferential: false,
+        downloadedPath: null,
+        isDifferentialDownloading: snap.isDifferentialDownloading,
+        differentialReady: snap.differentialReady,
+        downloadProgress: snap.downloadProgress,
+        activeUpdateTask: snap.activeUpdateTask,
+        availableMirrorCount: availableMirrors.length
+      }
+    }
+
+    supportsDifferential = await detectBlockmapPresence()
+    currentUpdateInfo = { ...hazelInfo, supportsDifferential }
+    if (!isDifferentialDownloading && !differentialReady) {
+      currentMode = null
+    }
+
+    const snap = getAppVersionSnapshot()
+    return {
+      currentVersion,
+      hasUpdate: true,
+      updateInfo: currentUpdateInfo,
+      supportsDifferential,
+      downloadedPath: getDownloadedUpdatePath(currentUpdateInfo),
+      isDifferentialDownloading: snap.isDifferentialDownloading,
+      differentialReady: snap.differentialReady,
+      downloadProgress: snap.downloadProgress,
+      activeUpdateTask: snap.activeUpdateTask,
+      availableMirrorCount: availableMirrors.length
+    }
+  } catch (err) {
+    const friendly = translateError(err)
+    throw new Error(friendly.code ? `${friendly.message} (${friendly.code})` : friendly.message)
+  }
+}
+
+export function resumePausedUpdateTask(taskId: string): boolean {
+  try {
+    downloadManager.resumeTask(taskId)
+    return true
+  } catch {
+    return false
+  }
+}

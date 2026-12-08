@@ -24,12 +24,14 @@ export class DeepLinkRouter {
    */
   public match(mainWindow: BrowserWindow | null, url: string): boolean {
     const safe = publicLink(url)
-    if (mainWindow && safe && safe.startsWith('cerumusic://')) {
+    if (mainWindow && !mainWindow.isDestroyed() && safe && safe.startsWith('cerumusic://')) {
       enqueueDeepLink('public-link',safe)
       if (mainWindow.isMinimized()) mainWindow.restore()
       if (!mainWindow.isVisible()) mainWindow.show()
       mainWindow.focus()
-      mainWindow.webContents.send('deeplink:changed')
+      if (!mainWindow.webContents.isDestroyed()) {
+        mainWindow.webContents.send('deeplink:changed')
+      }
       return true
     }
     return this.dispatch(mainWindow,url)
@@ -37,14 +39,14 @@ export class DeepLinkRouter {
 
   /** Execute the built-in recognizer once, after the operation pipeline. */
   public dispatch(mainWindow: BrowserWindow | null, url: string): boolean {
-    if (!url.startsWith('cerumusic://')) return false
-    if (!mainWindow) return false
+    if (!/^cerumusic:\/\//i.test(url)) return false
+    if (!mainWindow || mainWindow.isDestroyed()) return false
 
     try {
       const parsed = new URL(url)
-      // Construct a path-like string: host + pathname
+      // Construct a path-like string: host + pathname (lowercased for case-insensitive scheme/host matching)
       // e.g. cerumusic://oauth/callback -> host="oauth", pathname="/callback" -> "oauth/callback"
-      const normalizedPath = `${parsed.host}${parsed.pathname}`.replace(/\/$/, '')
+      const normalizedPath = `${parsed.host}${parsed.pathname}`.toLowerCase().replace(/\/$/, '')
       for (const [route, handler] of this.routes.entries()) {
         // Match if the path equals the route or starts with it (for sub-paths)
         if (normalizedPath === route || normalizedPath.startsWith(route+'/')) {

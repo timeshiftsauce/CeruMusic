@@ -1,8 +1,9 @@
 import { songKey } from '@common/musicItem'
 
-const mockNetwork = {get:jest.fn(), patch:jest.fn(), delete:jest.fn()}
-jest.mock('@renderer/utils/request', () => ({Request:class {get=mockNetwork.get; patch=mockNetwork.patch; delete=mockNetwork.delete},unwrap:(response:unknown)=>response}))
+const mockNetwork = {get:jest.fn(), post:jest.fn(), patch:jest.fn(), delete:jest.fn()}
+jest.mock('@renderer/utils/request', () => ({Request:class {get=mockNetwork.get; post=mockNetwork.post; patch=mockNetwork.patch; delete=mockNetwork.delete},unwrap:(response:unknown)=>response}))
 jest.mock('@renderer/utils/file', () => ({}))
+jest.mock('@renderer/utils/nsfwCheck', () => ({ checkImageIsSafe: jest.fn(async () => true) }))
 
 const first = {source:'catalog-a', songmid:'same', name:'First', singer:'QA'}
 const second = {...first, source:'catalog-b', name:'Second'}
@@ -35,4 +36,22 @@ test.each(['add','remove'])('revocation during cloud %s preparation prevents the
   const pending = operation === 'add' ? cloudSongListAPI.addSongsToList('cloud-list',[first] as any,controller.signal) : cloudSongListAPI.removeSongsFromList('cloud-list',[songKey(first)],controller.signal)
   await expect(pending).rejects.toThrow()
   expect(mockNetwork.patch).not.toHaveBeenCalled();expect(mockNetwork.delete).not.toHaveBeenCalled()
+})
+
+test('createUserSongList guarantees a non-empty cover and truncates >220-char descriptions to prevent backend 500', async () => {
+  mockNetwork.get.mockResolvedValue({ songIdentity: 2 })
+  mockNetwork.post.mockResolvedValue({ id: 'cloud_new', updatedAt: '2026-12-08T00:00:00Z', cover: 'https://img.example.com/a.jpg' })
+  const { cloudSongListAPI } = await import('./cloudSongList')
+
+  await cloudSongListAPI.createUserSongList({
+    localId: 'loc_1',
+    name: '夜行慢调',
+    describe: '长'.repeat(280),
+    cover: 'default-cover',
+    songlist: [{ ...first, img: 'https://img.example.com/a.jpg' } as any]
+  })
+
+  const sentForm = mockNetwork.post.mock.calls[0][1] as FormData
+  expect((sentForm.get('describe') as string).length).toBe(220)
+  expect(sentForm.get('cover')).toBe('https://img.example.com/a.jpg')
 })

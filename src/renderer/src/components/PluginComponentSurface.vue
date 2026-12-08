@@ -1,5 +1,9 @@
 <template>
-  <div class="plugin-component-surface" :data-component-instance="session.sessionId">
+  <div
+    class="plugin-component-surface"
+    :data-component-instance="session.sessionId"
+    :data-surface-empty="surfaceEmpty || undefined"
+  >
     <div ref="host" class="component-root" />
     <p v-if="failure" class="component-error" role="alert">{{ failure }}</p>
     <p v-else-if="stopped && !retainOnClose" class="component-error" role="status">插件页面已关闭</p>
@@ -16,6 +20,8 @@ import { createHostComponents, createRegionTransition, bindRegionActivity } from
 import { pluginComponentSheet } from '@renderer/plugin/componentStyles'
 import type { PluginWebDrawerSession } from '@common/pluginDrawer'
 import { desktopBridge } from '@renderer/services/desktopBridge'
+import { MessagePlugin, NotifyPlugin } from '@renderer/plugin/notifications'
+import { toast } from '@renderer/services/sonner'
 import * as desktopComponents from '@renderer/plugin/desktopComponents'
 import { componentTheme, watchComponentTheme } from '@renderer/plugin/componentTheme'
 import { subscribeComponentFrames } from '@renderer/plugin/componentFrames'
@@ -26,7 +32,7 @@ import { regionClock } from '@renderer/plugin/regionClock'
 const props = defineProps<{ session: PluginWebDrawerSession; regionData?: Record<string, any>; positionMs?: number; playing?: boolean; skipEntryMotion?: boolean; retainOnClose?: boolean }>()
 const emit = defineEmits<{ resize: [height: number]; mounted: [elapsed: number]; failed: [message: string]; health: [state: 'warning' | 'recovered' | 'fallback'] }>()
 const host = vue.ref<HTMLElement>()
-const failure = vue.ref(''), stopped = vue.ref(false)
+const failure = vue.ref(''), stopped = vue.ref(false), surfaceEmpty = vue.ref(false)
 const state = vue.shallowRef<JsonObject>({})
 const theme = vue.ref<'light' | 'dark'>('light')
 const active = vue.shallowRef(!document.hidden && document.hasFocus())
@@ -211,10 +217,55 @@ vue.onMounted(async () => {
     finally { URL.revokeObjectURL(url) }
     if (disposed || stopped.value) return
     const began = performance.now()
-    const entry = factory({ vue, tdesign: { ...tdesign, Dialog: sdk.ViewDialog }, sdk })
+    const patchedSdk = {
+      ...sdk,
+      toast,
+      MessagePlugin,
+      NotifyPlugin,
+      mountComponent(component: any, targetBridge: any) {
+        const Wrapped = vue.defineComponent({
+          name: 'CeruPluginSonnerBridge',
+          inheritAttrs: false,
+          setup(_, { attrs, slots }) {
+            const inst = vue.getCurrentInstance()
+            if (inst) {
+              inst.appContext.config.globalProperties.$message = MessagePlugin
+              inst.appContext.config.globalProperties.$notify = NotifyPlugin
+            }
+            return () => vue.h(component, attrs, slots)
+          }
+        })
+        return sdk.mountComponent(Wrapped, targetBridge)
+      }
+    }
+    const patchedTdesign = {
+      ...tdesign,
+      Dialog: sdk.ViewDialog,
+      MessagePlugin,
+      NotifyPlugin,
+      NotificationPlugin: NotifyPlugin
+    }
+    const entry = factory({ vue, tdesign: patchedTdesign, sdk: patchedSdk } as any)
     const cleanup = await entry(bridge)
     if (cleanup) clean(cleanup)
     if (disposed || stopped.value) return
+    const syncEmpty = () => {
+      if (disposed) return
+      const contentNodes = root
+        ? Array.from(root.children).filter((el) => el.tagName !== 'STYLE')
+        : []
+      const hasContent = contentNodes.some(
+        (el) =>
+          el.childElementCount > 0 ||
+          Boolean(el.textContent?.trim()) ||
+          /^(?:IMG|SVG|CANVAS|INPUT|VIDEO|AUDIO)$/i.test(el.tagName)
+      )
+      surfaceEmpty.value = !failure.value && !stopped.value && !hasContent
+    }
+    syncEmpty()
+    const contentObserver = new MutationObserver(syncEmpty)
+    contentObserver.observe(root, { childList: true, subtree: true, characterData: true })
+    clean(() => contentObserver.disconnect())
     if (region) transitionRunner = createRegionTransition(root, entry)
     mounted = true; frames?.wake()
     emit('mounted', performance.now() - began)

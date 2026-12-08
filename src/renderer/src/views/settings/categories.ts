@@ -11,7 +11,7 @@ export const settingsCategories = [
   { key: 'hotkeys', group: 'experience', label: '快捷键', description: '设置全局快捷键，随时控制音乐播放。' },
   { key: 'music', group: 'services', label: '音乐源与音质', description: '选择音乐来源、平台实现和默认播放音质。' },
   { key: 'plugins', group: 'services', label: '插件管理', description: '安装与管理插件，分配插件提供的能力。' },
-  { key: 'ai', group: 'services', label: 'AI 助手', description: '配置 DeepSeek 服务和 AI 浮球。' },
+  { key: 'ai', group: 'services', label: '小酱助手', description: '连接智能服务密钥，定制小酱的听歌口味、专属习惯与安全保护。' },
   { key: 'storage', group: 'application', label: '下载与存储', description: '管理下载目录、文件命名、标签和本地缓存。' },
   { key: 'network', group: 'application', label: '网络与代理', description: '配置网络代理和系统证书信任。' },
   { key: 'system', group: 'application', label: '系统与性能', description: '调整窗口关闭行为、页面预加载和系统媒体集成。' },

@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { MusicRegistry } from '@shiqianjiang/ceru-plugin-core/music'
 import {
   assertSearchRequest,
@@ -7,12 +9,53 @@ import {
   type ResourceRef
 } from '@shiqianjiang/ceru-plugin-sdk'
 
+const WALLPAPER_EXTS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.bmp',
+  '.avif',
+  '.mp4',
+  '.webm',
+  '.ogg',
+  '.mov'
+])
 const handles = new Map<string, { id: string; expires: number }>()
+const wallpaperHandles = new Map<string, string>()
+
+export function registerWallpaperMedia(input: string): string | null {
+  if (typeof input !== 'string' || !input.trim()) return null
+  let filePath: string
+  try {
+    filePath = input.startsWith('file:') ? fileURLToPath(input) : input
+  } catch {
+    return null
+  }
+  const ext = path.extname(filePath).toLowerCase()
+  if (!WALLPAPER_EXTS.has(ext)) return null
+  try {
+    if (!fs.statSync(filePath).isFile()) return null
+  } catch {
+    return null
+  }
+  for (const [token, existing] of wallpaperHandles) {
+    if (existing === filePath) return 'ceru-local://wallpaper/' + token
+  }
+  if (wallpaperHandles.size >= 16) wallpaperHandles.delete(wallpaperHandles.keys().next().value!)
+  const token = randomUUID()
+  wallpaperHandles.set(token, filePath)
+  return 'ceru-local://wallpaper/' + token
+}
+
 export async function localMediaPath(address: string): Promise<string | undefined> {
   const url = new URL(address)
-  if (url.protocol !== 'ceru-local:' || url.hostname !== 'track') return
-  const token = url.pathname.slice(1),
-    handle = handles.get(token)
+  if (url.protocol !== 'ceru-local:') return
+  const token = url.pathname.slice(1)
+  if (url.hostname === 'wallpaper') return wallpaperHandles.get(token)
+  if (url.hostname !== 'track') return
+  const handle = handles.get(token)
   if (!handle || handle.expires <= Date.now()) {
     handles.delete(token)
     return

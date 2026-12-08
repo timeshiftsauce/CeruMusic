@@ -7,6 +7,7 @@ import type {
 } from '../../../common/pluginMarket'
 import seed from './market-seed.json'
 import { compareMarketVersions, parseMarketIcon } from '../../../common/pluginMarket'
+import { parsePluginRequirements } from '../../../common/pluginCompatibility'
 
 const repo = 'CeruMusic/CeruMusic-Plugin-Template'
 const raw = 'https://raw.githubusercontent.com/' + repo + '/main/'
@@ -76,6 +77,7 @@ function parseEntries(data: unknown): MarketEntry[] {
     seen.add(key)
     const url = new URL(p.download)
     if (url.protocol !== 'https:' || url.username || url.password) throw Error('插件下载地址无效')
+    const requires = parsePluginRequirements((p as MarketEntry).requires)
     return {
       id: p.id,
       name: p.name,
@@ -86,7 +88,8 @@ function parseEntries(data: unknown): MarketEntry[] {
       license: p.license,
       apiVersion: p.apiVersion,
       download: url.href,
-      sha256: p.sha256.toLowerCase()
+      sha256: p.sha256.toLowerCase(),
+      ...(requires ? { requires } : {})
     }
   })
 }

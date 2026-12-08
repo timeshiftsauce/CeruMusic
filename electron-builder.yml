@@ -8,7 +8,10 @@ afterPack: scripts/check-packaged-files.mjs
 # and the sanitized package.json are added by electron-builder automatically.
 files:
   - 'out/**'
-  - 'resources/**'
+  - 'resources/logo.ico'
+  - 'resources/logo.png'
+  - 'resources/skills/**/SKILL.md'
+  - 'resources/thumbar/*.png'
   - 'native/external-media-integration/*.node'
   - 'EULA.txt'
   - 'LICENSE'
@@ -33,8 +36,7 @@ files:
   - '!node_modules/better-sqlite3/deps/**'
   - '!node_modules/better-sqlite3/src/**'
 asarUnpack:
-  - resources/**
-  - node_modules/ffmpeg-static/**
+  - resources/thumbar/**
   - node_modules/better-sqlite3/**
   - node_modules/onnxruntime-node/bin/**
   - node_modules/bindings/**

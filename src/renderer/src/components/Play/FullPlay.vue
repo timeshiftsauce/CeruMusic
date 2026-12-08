@@ -989,7 +989,7 @@ const stageContent = computed(() => stageSelected.value ? {...regionContent.valu
       <TitleBarControls v-if="props.show" class="top" style="-webkit-app-region: drag" :color="useBlackText ? 'black' : 'white'" :show-account="false" />
     </Transition>
 
-    <div ref="floatActionRef" class="float-action" :class="{ 'with-float-ball': settingsStore.settings.showFloatBall, idle: isIdle && !showSettings }" @keydown.esc.stop="closeSettings">
+    <div ref="floatActionRef" class="float-action" :class="{ idle: isIdle && !showSettings }" @keydown.esc.stop="closeSettings">
       <div v-if="!showSettings && warnings.length" class="health-summary">
         <InfoCircleIcon aria-hidden="true" />
         <span role="status">{{ warnings.length === 1 ? '皮肤显示不够流畅' : `${warnings.length} 个区域显示不够流畅` }}</span>

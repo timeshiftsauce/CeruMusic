@@ -18,6 +18,7 @@ import type { InboxMessage, MessageCategory } from '@renderer/api/notifications'
 import NoticeCard from './NoticeCard.vue'
 import CommunityCommentText from '../community/CommunityCommentText.vue'
 import PostDetailModal from '../community/PostDetailModal.vue'
+import RightSideDrawer from '../common/RightSideDrawer.vue'
 
 const inbox = useNotificationsStore()
 useNotificationConnection(inbox)
@@ -103,19 +104,13 @@ async function openMessage(item: InboxMessage) {
 }
 </script>
 <template>
-  <t-drawer
+  <RightSideDrawer
     v-model:visible="inbox.open"
-    placement="right"
+    drawer-id="notifications"
     size="min(440px, calc(100vw - 24px))"
-    :footer="false"
-    :header="false"
     :z-index="1900"
-    :show-overlay="true"
-    :close-on-overlay-click="true"
-    :close-on-esc-keydown="true"
     :destroy-on-close="true"
-    :close-btn="false"
-    drawer-class-name="notification-drawer"
+    drawer-class="notification-drawer"
   >
     <section class="inbox">
       <header class="inbox-header">
@@ -227,7 +222,7 @@ async function openMessage(item: InboxMessage) {
         <div v-else-if="inbox.items.length" class="feed-status">已经看完啦</div>
       </div>
     </section>
-  </t-drawer>
+  </RightSideDrawer>
   <PostDetailModal
     v-if="activePost"
     :key="activePost"
@@ -504,25 +499,5 @@ time {
   padding: 6px 18px;
   font-size: 11px;
   color: var(--td-warning-color);
-}
-:global(.notification-drawer .t-drawer__body) {
-  padding: 0;
-  height: 100%;
-  overflow: hidden;
-}
-:global(.notification-drawer .t-drawer__mask) {
-  background: transparent;
-}
-:global(.notification-drawer .t-drawer__content-wrapper) {
-  top: 72px;
-  bottom: calc(var(--play-bottom-height, 80px) + 8px);
-  height: auto;
-  border-radius: 16px 0 0 16px;
-  overflow: hidden;
-  box-shadow: 0 8px 36px rgb(0 0 0 / 16%);
-}
-:global(.notification-drawer .t-drawer__content) {
-  height: 100%;
-  border-radius: inherit;
 }
 </style>

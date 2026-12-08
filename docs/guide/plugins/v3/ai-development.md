@@ -90,6 +90,7 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 | 点击侧栏按钮更新页面 | 沿着按钮、action ID 和 view ID 找到更新文本的逻辑。[页面与动作](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/views.md#fixture) |
 | 把自己的 WASM 模块嵌入插件 | 在工程的 `resources` 声明编译好的 `.wasm`，由 Logic 用 `ctx.wasm.instantiate` 加载。示例在桌面计算 22 字节的双声道 16 位 PCM 数据含几个完整帧，预期结果是 5。[WASM 可运行示例](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/wasm.md) |
 | 让两个独立安装的插件共用查询接口 | 分别声明服务与依赖。让助手先用 CLI 测可用、拒权和缺少提供方，再在桌面用两个真实插件复验。[插件间服务](./services) |
+| 让澜音内置 AI 助手（小酱）直接调用本插件的具名工具并加载专属 Skill | 在 `provides.aiTools` 声明 `snake_case` 工具名与 `inputSchema`，在 `provides.aiSkills` 关联 `./skills/.../SKILL.md`，由 `ctx.aiTools.register` 提供实现。[AI Agent 工具与 Skill](./ai-agent) |
 | 让用户选择本地文件，或导入子插件 | 读文件要使用选择器返回的句柄。导入子插件则使用 Guest 适配器，分别测试选中和取消。[桌面服务](./desktop-api) · [Guest 适配器](./guests) |
 
 明确要上线时，告诉助手使用哪个仓库或订阅。验收通过后，使用最终 JS 的版本和完整文件 SHA-256 制作发布件，再从用户的下载链接重新获取，校验并按普通安装流程复测。如果社区投稿还在等待审核，交付记录应给出投稿链接和待验项。[发布和下载件复验](https://github.com/CeruMusic/CeruMusic-Plugin-Cli/blob/main/packages/cli/skills/cerumusic-plugin-dev/references/release.md)

@@ -66,6 +66,8 @@ export function readV2Descriptor(pluginId: string, manifest: PluginManifest): Pl
       view,
       pluginId
     })),
+    aiTools: [],
+    aiSkills: [],
     views: owned(manifest.modules.surfaces).map(({ entry, ...view }) => ({
       ...view,
       module: entry

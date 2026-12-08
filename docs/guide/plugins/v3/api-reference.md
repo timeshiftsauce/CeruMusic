@@ -14,14 +14,15 @@ import { data as groups } from './methods.data.mts'
 import { computed, ref } from 'vue'
 const guides = {
   account: ['accounts', '读取澜音账号会话和公开资料。'], accounts: ['accounts', '注册第三方账号和上报凭据过期。'],
-  actions: ['manifest', '把 View 动作连接到 Logic。'], ai: ['desktop-api', '调用宿主 AI 能力。'],
+  actions: ['manifest', '把 View 动作连接到 Logic。'], ai: ['ai-agent', '直接调用宿主封装好的 AI 模型 API（单轮/多轮/结构化 JSON）以及流式 AI 助手弹窗与 Copilot UI。'],
+  aiTools: ['ai-agent', '向宿主 AI Agent 注册具名强类型工具处理器。'],
   app: ['desktop-api', '读取桌面信息和主动调用操作。'], assets: ['views', '读取宿主或插件资源。'],
   capabilities: ['desktop-api', '查询服务和可用方法。'], clipboard: ['desktop-api', '读写剪贴板。'],
   config: ['storage', '读取构建后配置。'], credentials: ['accounts', '使用宿主管理的凭据引用。'],
   crypto: ['servers', '创建加密流。'], devices: ['desktop-api', '列出和选择播放设备。'],
   downloads: ['desktop-api', '管理下载任务。'], effects: ['lifecycle', '登记清理函数。'],
   entries: ['manifest', '刷新和读取来源选择。'], events: ['hooks', '订阅宿主事件。'],
-  favorites: ['music', '管理宿主收藏。'], files: ['desktop-api', '选择和读写文件。'],
+  favorites: ['desktop-api', '查询当前或本地/在线歌曲是否已喜欢，分页读取或增删「我的喜欢」。'], files: ['desktop-api', '选择和读写文件。'],
   guests: ['guests', '管理 Guest 子插件。'], history: ['music', '读取播放历史。'],
   hooks: ['hooks', '拦截、放行或改写操作。'], hotkeys: ['desktop-api', '注册快捷键。'],
   http: ['network', '请求 HTTP 服务。'], icons: ['views', '读取宿主图标。'],
@@ -101,6 +102,10 @@ ctx.plugin、ctx.host 和 ctx.utils.lodash 是只读属性，不会在方法目�
 
 | 需求 | 方法 |
 | --- | --- |
+| 查询当前播放歌曲是否已喜欢 | ctx.favorites.getCurrent 或 ctx.player.getState().liked |
+| 一键切换当前或指定歌曲喜欢状态 | ctx.favorites.toggle |
+| 查找本地/在线歌曲是否已喜欢 | ctx.favorites.isLiked（单首）、ctx.favorites.contains（批量） |
+| 分页读取或增删「我的喜欢」 | ctx.favorites.list、ctx.favorites.add、ctx.favorites.remove |
 | 查询本地歌单 | ctx.library.playlists.list |
 | 获取歌单中的歌曲 | ctx.library.playlists.getTracks |
 | 创建本地歌单 | ctx.app.call('playlist.create', ...) |

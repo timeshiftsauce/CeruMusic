@@ -90,6 +90,109 @@ async function prepareCloudSongs(songs: any[], listId?: string): Promise<any[]> 
   return normalized
 }
 
+const FALLBACK_1X1_PNG_BASE64 =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='
+
+async function appendResolvedCoverToFormData(
+  formData: FormData,
+  rawCover: string | File | undefined,
+  songs: any[] | undefined,
+  requireFallbackWhenEmpty: boolean
+): Promise<void> {
+  let candidate: string | File | undefined = rawCover
+
+  if (typeof candidate === 'string') {
+    const trimmed = candidate.trim()
+    candidate = trimmed && trimmed !== 'default-cover' ? trimmed : undefined
+  }
+
+  // Fallback to first valid HTTP(S) track cover when playlist cover is empty or 'default-cover'
+  if (!candidate && Array.isArray(songs)) {
+    const songImg = songs
+      .map((s) => (typeof s?.img === 'string' ? s.img.trim() : ''))
+      .find((u) => /^https?:\/\//i.test(u))
+    if (songImg) {
+      candidate = songImg
+    }
+  }
+
+  if (candidate) {
+    try {
+      const { checkImageIsSafe } = await import('@renderer/utils/nsfwCheck')
+      const isSafe = await checkImageIsSafe(candidate)
+      if (!isSafe) {
+        throw new Error('歌单封面包含违规内容，请更换图片')
+      }
+    } catch (e: any) {
+      if (e?.message && e.message.includes('违规内容')) {
+        throw e
+      }
+      console.warn('NSFW 图片检测流程异常或跳过', e)
+    }
+  }
+
+  if (candidate && typeof candidate !== 'string') {
+    formData.append('cover', candidate)
+    return
+  }
+
+  if (typeof candidate === 'string') {
+    if (typeof isBase64 === 'function' && isBase64(candidate)) {
+      formData.append('cover', base64ToFile(candidate, 'cover.png'))
+      return
+    }
+    if (candidate.startsWith('blob:')) {
+      try {
+        const res = await fetch(candidate)
+        const blob = await res.blob()
+        formData.append('cover', blob, 'cover.png')
+        return
+      } catch (e) {
+        console.error('Failed to fetch blob cover', e)
+      }
+    } else if (/^https?:\/\//i.test(candidate)) {
+      // Backend SongListCoverValidator limits string cover URLs to <= 220 chars;
+      // for longer signed CDN URLs, fetch as image blob so Multer stores it via OSS cleanly.
+      if (candidate.length <= 220) {
+        formData.append('cover', candidate)
+        return
+      }
+      try {
+        const res = await fetch(candidate)
+        if (res.ok) {
+          const blob = await res.blob()
+          formData.append('cover', blob, 'cover.png')
+          return
+        }
+      } catch (e) {
+        console.warn('Long cover URL fetch fallback:', e)
+      }
+    }
+  }
+
+  if (!requireFallbackWhenEmpty) return
+
+  // Ensure POST /user-songlist NEVER omits `cover` (Prisma UserSongList.cover is NOT NULL on backend)
+  try {
+    const res = await fetch('/default-cover.png')
+    if (res.ok) {
+      const blob = await res.blob()
+      formData.append('cover', blob, 'cover.png')
+      return
+    }
+  } catch {}
+
+  if (typeof base64ToFile === 'function') {
+    formData.append('cover', base64ToFile(FALLBACK_1X1_PNG_BASE64, 'cover.png'))
+  } else {
+    const bin = Uint8Array.from(
+      atob(FALLBACK_1X1_PNG_BASE64.split(',')[1]),
+      (c) => c.charCodeAt(0)
+    )
+    formData.append('cover', new Blob([bin], { type: 'image/png' }), 'cover.png')
+  }
+}
+
 export const cloudSongListAPI = {
   // 获取用户的所有歌单
   getUserSongLists: () => {
@@ -112,43 +215,9 @@ export const cloudSongListAPI = {
     const formData = new FormData()
     formData.append('localId', data.localId)
     formData.append('name', data.name)
-    formData.append('describe', data.describe || '')
+    formData.append('describe', (data.describe || '').slice(0, 220))
 
-    if (data.cover) {
-      // 鉴黄拦截
-      try {
-        const { checkImageIsSafe } = await import('@renderer/utils/nsfwCheck')
-        const isSafe = await checkImageIsSafe(data.cover)
-        if (!isSafe) {
-          throw new Error('歌单封面包含违规内容，请更换图片')
-        }
-      } catch (e: any) {
-        if (e.message && e.message.includes('违规内容')) {
-          return Promise.reject(e)
-        }
-        console.warn('NSFW 图片检测流程异常或跳过', e)
-      }
-
-      if (typeof data.cover === 'string') {
-        console.log('data.cover', data.cover, isBase64(data.cover))
-        if (isBase64(data.cover)) {
-          // Convert base64 to file and append
-          formData.append('cover', base64ToFile(data.cover, 'cover.png'))
-        } else if (data.cover.startsWith('blob:')) {
-          try {
-            const res = await fetch(data.cover)
-            const blob = await res.blob()
-            formData.append('cover', blob, 'cover.png')
-          } catch (e) {
-            console.error('Failed to fetch blob cover', e)
-          }
-        } else {
-          formData.append('cover', data.cover.trim())
-        }
-      } else {
-        formData.append('cover', data.cover)
-      }
-    }
+    await appendResolvedCoverToFormData(formData, data.cover, data.songlist, true)
 
     // JSON stringify songlist
     formData.append('songlist', JSON.stringify(data.songlist))
@@ -164,41 +233,10 @@ export const cloudSongListAPI = {
     formData.append('listId', data.listId)
     if (data.localId) formData.append('localId', data.localId)
     if (data.name) formData.append('name', data.name)
-    if (data.describe) formData.append('describe', data.describe)
+    if (data.describe !== undefined) formData.append('describe', (data.describe || '').slice(0, 220))
 
     if (data.cover) {
-      // 鉴黄拦截
-      try {
-        const { checkImageIsSafe } = await import('@renderer/utils/nsfwCheck')
-        const isSafe = await checkImageIsSafe(data.cover)
-        if (!isSafe) {
-          throw new Error('歌单封面包含违规内容，请更换图片')
-        }
-      } catch (e: any) {
-        if (e.message && e.message.includes('违规内容')) {
-          return Promise.reject(e)
-        }
-        console.warn('NSFW 图片检测流程异常或跳过', e)
-      }
-
-      if (typeof data.cover === 'string') {
-        if (isBase64(data.cover)) {
-          // Convert base64 to file and append
-          formData.append('cover', base64ToFile(data.cover, 'cover.png'))
-        } else if (data.cover.startsWith('blob:')) {
-          try {
-            const res = await fetch(data.cover)
-            const blob = await res.blob()
-            formData.append('cover', blob, 'cover.png')
-          } catch (e) {
-            console.error('Failed to fetch blob cover', e)
-          }
-        } else {
-          formData.append('cover', data.cover.trim())
-        }
-      } else {
-        formData.append('cover', data.cover)
-      }
+      await appendResolvedCoverToFormData(formData, data.cover, data.songlist, false)
     }
 
     if (data.songlist) {

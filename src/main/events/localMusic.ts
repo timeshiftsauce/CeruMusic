@@ -16,6 +16,7 @@ import musicService from '../services/musicSdk/service'
 import pluginService from '../services/plugin'
 import { httpFetch } from '../utils/request'
 import { musicCacheService } from '../services/musicCache'
+import { registerWallpaperMedia } from '../services/musicSdk/localSource'
 
 let workerWindow: BrowserWindow | null = null
 
@@ -138,6 +139,8 @@ ipcMain.handle('dialog:openFile', async (_e, options) => {
   if (res.canceled) return []
   return res.filePaths
 })
+
+ipcMain.handle('wallpaper:resolve-url', (_e, rawUrl: string) => registerWallpaperMedia(rawUrl))
 
 ipcMain.handle('local-music:scan', async (e, dirs: string[]) => {
   if (!Array.isArray(dirs) || dirs.length === 0) {

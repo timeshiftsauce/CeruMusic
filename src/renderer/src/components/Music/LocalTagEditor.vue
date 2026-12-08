@@ -2,8 +2,8 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { ref, watch, reactive, onBeforeUnmount } from 'vue'
 import { readLocalMusicMetadata } from '@renderer/utils/localMusicMetadata'
-import { useMessage, useDialog } from 'naive-ui'
-import { interceptNativeMessages } from '@renderer/plugin/notifications'
+import { useDialog } from 'naive-ui'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { SearchIcon } from 'tdesign-icons-vue-next'
 import { lyricFormats, type BuiltinLyricFormat } from '@common/lyricFormats'
 
@@ -14,7 +14,7 @@ const props = defineProps<{
 
 const emit = defineEmits(['update:show', 'saved'])
 
-const message = interceptNativeMessages(useMessage())
+const message = MessagePlugin
 const dialog = useDialog()
 const activeTab = ref('edit')
 const loading = ref(false)

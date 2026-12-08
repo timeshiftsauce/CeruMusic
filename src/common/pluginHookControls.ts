@@ -106,6 +106,7 @@ export interface HookControlChange {
 }
 export interface HookSnapshot {
   revision: number
+  lyricsRevision?: number
   names: string[]
   announce?: boolean
 }

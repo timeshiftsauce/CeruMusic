@@ -51,6 +51,7 @@ const pluginV3Sidebar = {
         { text: '完整 API 目录与教程入口', link: '/guide/plugins/v3/api-reference' },
         { text: '本地歌单 API 实战', link: '/guide/plugins/v3/playlist' },
         { text: '调用桌面服务', link: '/guide/plugins/v3/desktop-api' },
+        { text: '双向 AI 集成：工具、Skill 与宿主 AI 服务', link: '/guide/plugins/v3/ai-agent' },
         { text: '逐项查方法、参数与返回值', link: '/guide/plugins/v3/methods' },
         { text: '权限申请与撤销', link: '/guide/plugins/v3/permissions' },
         { text: '配置、存储与升级', link: '/guide/plugins/v3/storage' },

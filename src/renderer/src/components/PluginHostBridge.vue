@@ -5,6 +5,8 @@
     <p class="grant-description" style="overflow-wrap:anywhere">{{ oauthLogin?.origin }}</p>
   </t-dialog>
   <PluginDrawer :session="drawer" @close="closeDrawer" @state="updateDrawerState" />
+  <PluginAiAssistantDialog :session="aiDialogSession" @resolve="resolveAiDialog" />
+  <PluginAiWidgetsDialog :session="aiWidgetSession" @resolve="resolveAiWidget" />
   <t-dialog
     v-model:visible="visible"
     :mode="(kind === 'account' || kind === 'account-confirm') && data.modeless ? 'modeless' : 'modal'"
@@ -32,6 +34,18 @@
           <p class="grant-description">{{ data.description }}</p>
         </div>
       </div>
+      <div v-if="data.aiBillingWarning" class="grant-fee-warning" role="alert">
+        <div class="grant-fee-title">⚠ 费用消耗与安全甄别提示</div>
+        <p class="grant-fee-text">
+          {{
+            data.warningNote ||
+            '允许后，该插件可直接调用你在澜音配置的 AI 服务，消耗 Token 额度并可能产生接口调用费用。请仔细甄别插件来源与实际用途，仅对可信插件开启授权。'
+          }}
+        </p>
+        <div v-if="data.aiServiceSummary" class="grant-fee-meta">
+          {{ data.aiServiceSummary }}
+        </div>
+      </div>
     </div>
     <div v-else-if="kind === 'importer'" class="grant-body">
       <t-select v-model="selectedPlaylist" placeholder="选择歌单导入器" :options="playlistOptions" />
@@ -56,7 +70,8 @@
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
+import { sonnerMessage } from '@renderer/services/sonner'
 import { useRouter, isNavigationFailure, NavigationFailureType, type RouteLocationNormalizedLoaded, type RouteLocationNormalized } from 'vue-router'
 import { projectPluginRoute } from '@shiqianjiang/ceru-plugin-sdk/navigation'
 import { activePluginContributions, isPluginPageVisible } from '@renderer/services/pluginState'
@@ -88,6 +103,13 @@ import {
   toPluginDownloadTask
 } from '@renderer/services/pluginHostServices'
 import { useAuthStore } from '@renderer/store/Auth'
+import { useAgentStore } from '@renderer/store/Agent'
+import PluginAiAssistantDialog, {
+  type PluginAiDialogSession
+} from '@renderer/components/AI/PluginAiAssistantDialog.vue'
+import PluginAiWidgetsDialog, {
+  type PluginAiWidgetSession
+} from '@renderer/components/AI/PluginAiWidgetsDialog.vue'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
@@ -100,8 +122,11 @@ import { cloudSongListAPI } from '@renderer/api/cloudSongList'
 import { mapSongsToCloud } from '@renderer/utils/playlist/cloudList'
 import { songKey } from '@common/musicItem'
 import { toAppTrack, toPluginTrack } from '@common/pluginMusic'
-import { applyTrackFavorite } from '@renderer/services/trackFavorites'
-import { prepareFavoriteSongs } from '@renderer/services/pluginHostServices'
+import { applyTrackFavorite, favoriteChanged } from '@renderer/services/trackFavorites'
+import {
+  prepareFavoriteSongs,
+  resolveToggleFavoriteTarget
+} from '@renderer/services/pluginHostServices'
 import { performPlaylistTool } from '@renderer/services/playlistTools'
 import {
   pluginImportRequest,
@@ -164,6 +189,75 @@ let resolveDialog: ((value: any) => void) | undefined
 let dialogQueue: Promise<unknown> = Promise.resolve()
 const progress = new Map<string, any>()
 const drawer = ref<PluginDrawerSession | null>(null)
+const aiDialogSession = ref<PluginAiDialogSession | null>(null)
+const aiWidgetSession = ref<PluginAiWidgetSession | null>(null)
+let aiDialogQueue: Promise<unknown> = Promise.resolve()
+let aiWidgetQueue: Promise<unknown> = Promise.resolve()
+let aiDialogResolver:
+  | ((result: { accepted: boolean; text: string; model: string }) => void)
+  | undefined
+let aiWidgetResolver: ((result: any) => void) | undefined
+
+function resolveAiWidget(result: any) {
+  const finishWidget = aiWidgetResolver
+  aiWidgetResolver = undefined
+  aiWidgetSession.value = null
+  finishWidget?.(result)
+}
+
+function showPluginAiWidget(
+  session: PluginAiWidgetSession,
+  cancelledFallback: any,
+  signal?: AbortSignal
+): Promise<any> {
+  const next = aiWidgetQueue.then(
+    () =>
+      new Promise<any>((resolve, reject) => {
+        if (signal?.aborted) return reject(new Error('插件操作已取消'))
+        const onAbort = () => {
+          resolveAiWidget(cancelledFallback)
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        aiWidgetResolver = (res) => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve(res)
+        }
+        aiWidgetSession.value = session
+      })
+  )
+  aiWidgetQueue = next.catch(() => {})
+  return next
+}
+
+function resolveAiDialog(result: { accepted: boolean; text: string; model: string }) {
+  const finishDialog = aiDialogResolver
+  aiDialogResolver = undefined
+  aiDialogSession.value = null
+  finishDialog?.(result)
+}
+
+function showPluginAiDialog(
+  session: PluginAiDialogSession,
+  signal?: AbortSignal
+): Promise<{ accepted: boolean; text: string; model: string }> {
+  const next = aiDialogQueue.then(
+    () =>
+      new Promise<{ accepted: boolean; text: string; model: string }>((resolve, reject) => {
+        if (signal?.aborted) return reject(new Error('插件操作已取消'))
+        const onAbort = () => {
+          resolveAiDialog({ accepted: false, text: '', model: '' })
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        aiDialogResolver = (res) => {
+          signal?.removeEventListener('abort', onAbort)
+          resolve(res)
+        }
+        aiDialogSession.value = session
+      })
+  )
+  aiDialogQueue = next.catch(() => {})
+  return next
+}
 async function closeDrawer() {
   const previous = drawer.value
   drawer.value = null
@@ -191,7 +285,12 @@ function showDialog(type: string, value: any, signal?: AbortSignal): Promise<any
             : type === 'playlist'
               ? '选择目标歌单'
               : value.title || '插件提示'
-        confirmLabel.value = type === 'permissions' ? '允许' : '确定'
+        confirmLabel.value =
+          type === 'permissions'
+            ? value.aiBillingWarning
+              ? '知晓费用风险并允许'
+              : '允许'
+            : '确定'
         const cancel = () => finish(false)
         signal?.addEventListener('abort', cancel, { once: true })
         resolveDialog = (result) => {
@@ -330,6 +429,7 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
     return handle({pluginId, method:payload.adding ? 'library.playlists.import' : 'library.playlists.removeTracks', data:{target, items:payload.items}}, signal)
   }
   if (method === 'operation.favoriteSongs') return prepareFavoriteSongs(payload.refs,payload.liked)
+  if (method === 'operation.resolveToggleFavorite') return resolveToggleFavoriteTarget(payload.target)
   if (method === 'operation.applyFavorite') {
     const {track,liked,original} = payload
     if (!pluginId || !track?.ref || (!original && ['private','local'].includes(track.ref.providerId)) || typeof liked !== 'boolean') throw Error('无效的收藏操作')
@@ -341,10 +441,108 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
     await applyTrackFavorite(song,liked,signal)
     return null
   }
+  if (method === 'services.ai.openSettings') {
+    await router.push({ path: '/settings', query: { category: 'ai' } })
+    return null
+  }
+  if (method === 'services.ai.promptInput') {
+    return showPluginAiWidget(
+      {
+        kind: 'promptInput',
+        pluginName: payload.pluginName,
+        title: payload.title,
+        description: payload.description,
+        placeholder: payload.placeholder,
+        initialValue: payload.initialValue,
+        suggestions: Array.isArray(payload.suggestions) ? payload.suggestions : undefined,
+        submitText: payload.submitText
+      },
+      { submitted: false, prompt: '' },
+      signal
+    )
+  }
+  if (method === 'services.ai.askQuestions') {
+    return showPluginAiWidget(
+      {
+        kind: 'askQuestions',
+        pluginName: payload.pluginName,
+        title: payload.title,
+        description: payload.description,
+        questions: Array.isArray(payload.questions) ? payload.questions : [],
+        submitText: payload.submitText,
+        allowSkip: payload.allowSkip !== false
+      },
+      { action: 'cancelled', answers: {} },
+      signal
+    )
+  }
+  if (method === 'services.ai.pickOption') {
+    return showPluginAiWidget(
+      {
+        kind: 'pickOption',
+        pluginName: payload.pluginName,
+        title: String(payload.title || '请选择'),
+        description: payload.description,
+        options: Array.isArray(payload.options) ? payload.options : []
+      },
+      { selected: false, value: null },
+      signal
+    )
+  }
+  if (method === 'services.ai.openCopilot') {
+    const agentStore = useAgentStore()
+    if (!agentStore.configReady) {
+      await agentStore.init(router)
+    }
+    const opts = payload ?? {}
+    if (opts.newSession && agentStore.isConfigured) {
+      await agentStore.startNewSession(
+        typeof opts.sessionTitle === 'string' && opts.sessionTitle.trim()
+          ? opts.sessionTitle.trim()
+          : undefined
+      )
+    }
+    const targetTab = ['chat', 'skills', 'tools', 'settings'].includes(opts.tab)
+      ? opts.tab
+      : 'chat'
+    agentStore.openDrawer(targetTab, Boolean(opts.studio))
+    let sent = false
+    const promptText = typeof opts.prompt === 'string' ? opts.prompt.trim() : ''
+    if (promptText) {
+      if (opts.autoSend === true && agentStore.isConfigured && !agentStore.isStreaming) {
+        void agentStore.sendPrompt(promptText)
+        sent = true
+      } else {
+        agentStore.setComposerDraft(promptText)
+      }
+    }
+    return {
+      opened: true,
+      configured: agentStore.isConfigured,
+      sent
+    }
+  }
+  if (method === 'services.ai.askDialog') {
+    return showPluginAiDialog(
+      {
+        title: payload.title,
+        description: payload.description,
+        prompt: String(payload.prompt || ''),
+        system: payload.system,
+        temperature: payload.temperature,
+        maxOutputChars: payload.maxOutputChars,
+        confirmText: payload.confirmText,
+        editable: Boolean(payload.editable),
+        pluginName: payload.pluginName
+      },
+      signal
+    )
+  }
   if (pluginPlaybackMethods.includes(method)) return handlePluginPlayback(method, payload.args,pluginId)
   if (
     [
       'services.favorites.',
+      'services.history.',
       'services.downloads.',
       'services.localMusic.',
       'services.settings.',
@@ -402,14 +600,26 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
   if (method === 'host.trustedConsent') return showDialog('trusted', payload, signal)
   if (method === 'ui.permissions.request')
     return !!(await showDialog('permissions', payload, signal))
-  if (method === 'ui.dialogs.confirm') return !!(await showDialog('confirm', payload))
-  if (method === 'ui.dialogs.prompt') return showDialog('prompt', payload)
-  if (method === 'ui.dialogs.pickPlaylist') return choosePlaylist(payload.suggestedName)
+  if (method === 'ui.dialogs.confirm') return !!(await showDialog('confirm', payload, signal))
+  if (method === 'ui.dialogs.prompt') return showDialog('prompt', payload, signal)
+  if (method === 'ui.dialogs.pickPlaylist') return choosePlaylist(payload.suggestedName, signal)
   if (method === 'ui.toast') {
     const level = ['info', 'success', 'warning', 'error'].includes(payload.level)
       ? payload.level
       : 'info'
-    await MessagePlugin[level](String(payload.message))
+    if (payload.title && payload.body) {
+      await MessagePlugin[level]({
+        content: String(payload.title),
+        description: String(payload.body)
+      })
+    } else if (payload.description) {
+      await MessagePlugin[level]({
+        content: String(payload.message ?? ''),
+        description: String(payload.description)
+      })
+    } else {
+      await MessagePlugin[level](String(payload.message ?? ''))
+    }
     return null
   }
   if (method === 'ui.playlistImport.open') {
@@ -501,40 +711,68 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
   if (method === 'library.playlists.list') {
     if (payload.location === 'cloud') {
       if (!auth.isAuthenticated) throw new Error('请先登录澜音')
+      const rows = await cloudSongListAPI.getUserSongLists()
       return {
-        items: (await cloudSongListAPI.getUserSongLists()).map((p) => ({
+        items: rows.map((p) => ({
           ref: { id: p.id, location: 'cloud' },
           name: p.name,
+          ...(p.describe ? { description: p.describe } : {}),
           writable: true
-        }))
+        })),
+        totalEstimate: rows.length
       }
     }
+    const rows = unwrap(await songListAPI.getAll()) as any[]
     return {
-      items: unwrap(await songListAPI.getAll()).map((p: any) => ({
+      items: rows.map((p: any) => ({
         ref: { id: p.id, location: 'local' },
         name: p.name,
+        ...(p.description ? { description: p.description } : {}),
+        ...(typeof p.songCount === 'number' ? { trackCount: p.songCount } : {}),
         writable: true
-      }))
+      })),
+      totalEstimate: rows.length
     }
   }
   if (method === 'library.playlists.getTracks') {
     const target = payload.target
     if (target.location === 'cloud') {
+      const pageSize =
+        payload.limit != null ? Math.max(1, Math.min(500, Number(payload.limit) || 100)) : 100
+      const offset = Math.max(0, Number.parseInt(String(payload.cursor ?? '0'), 10) || 0)
       const result = await cloudSongListAPI.getSongListDetail(
         target.id,
         'asc',
-        100,
-        Number(payload.cursor) || 0
+        pageSize,
+        offset
       )
       return {
         items: result.list.map((song) => toPluginTrack(song)),
         totalEstimate: result.total,
-        nextCursor:
-          result.list.length === 100 ? String((Number(payload.cursor) || 0) + 100) : undefined
+        ...(offset + result.list.length < result.total
+          ? { nextCursor: String(offset + result.list.length) }
+          : {})
       }
     }
+    const allSongs = unwrap(await songListAPI.getSongs(target.id)) as any[]
+    // Non-breaking compatibility: legacy callers omitting both cursor & limit receive the full local playlist
+    // (capped at 5000 per page for IPC safety); callers passing cursor or limit receive clean paginated slices.
+    if (payload.cursor === undefined && payload.limit === undefined && allSongs.length <= 5000) {
+      return {
+        items: allSongs.map((song: any) => toPluginTrack(song)),
+        totalEstimate: allSongs.length
+      }
+    }
+    const pageSize =
+      payload.limit != null ? Math.max(1, Math.min(500, Number(payload.limit) || 200)) : 200
+    const offset = Math.max(0, Number.parseInt(String(payload.cursor ?? '0'), 10) || 0)
+    const slice = allSongs.slice(offset, offset + pageSize)
     return {
-      items: unwrap(await songListAPI.getSongs(target.id)).map((song: any) => toPluginTrack(song))
+      items: slice.map((song: any) => toPluginTrack(song)),
+      totalEstimate: allSongs.length,
+      ...(offset + slice.length < allSongs.length
+        ? { nextCursor: String(offset + slice.length) }
+        : {})
     }
   }
   if (method === 'library.playlists.import') {
@@ -613,6 +851,13 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
     return null
   }
   if (method === 'ui.progress.create') {
+    if (progress.size >= 32) {
+      const oldestKey = progress.keys().next().value
+      if (oldestKey) {
+        progress.get(oldestKey)?.close()
+        progress.delete(oldestKey)
+      }
+    }
     const id = crypto.randomUUID()
     progress.set(id, await MessagePlugin.loading(payload.args?.[0]?.title || '处理中', 0))
     return { id }
@@ -622,7 +867,13 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
     progress.delete(payload.args?.[0])
     return null
   }
-  if (method === 'ui.progress.update') return null
+  if (method === 'ui.progress.update') {
+    const item = progress.get(payload.args?.[0])
+    if (item && payload.args?.[1]?.title) {
+      sonnerMessage.update(item.id, String(payload.args[1].title))
+    }
+    return null
+  }
   throw new Error('尚未接入的界面能力: ' + method)
 }
 let unsubscribe: (() => void) | undefined
@@ -836,6 +1087,24 @@ function startHostEventPublishing() {
     )
   )
 
+  const onFavoriteStateChanged = (event: Event) => {
+    const detail = (event as CustomEvent<{
+      id?: string | null
+      liked?: boolean
+      track?: unknown
+    }>).detail
+    publishHostEvent('favorites.changed', {
+      track: detail?.track ?? null,
+      liked: Boolean(detail?.liked),
+      playlistId: detail?.id ?? null
+    })
+    publishPlayer()
+  }
+  favoriteChanged.addEventListener('change', onFavoriteStateChanged)
+  hostEventCleanups.push(() =>
+    favoriteChanged.removeEventListener('change', onFavoriteStateChanged)
+  )
+
   const playerTimer = window.setInterval(() => {
     if (globalStatus.player.songInfo?.songmid != null) publishPlayer()
   }, 5000)
@@ -946,9 +1215,28 @@ onMounted(() => {
       // Their callbacks can already invoke the UI, so publish only after the handshake.
       stopVisibilityWatch = watchPageVisibility()
       hostEventCleanups.push(watchPluginSelection(value => publishHostEvent('entries.selectionChanged',value)))
-      hostEventCleanups.push(bindPlaybackOperations(() => {
-        if (!crossfadeManager.isFinalizingCurrentAdvance()) crossfadeManager.cancel()
-      }))
+      let lyricReloadTimer: ReturnType<typeof setTimeout> | null = null
+      const scheduleLyricReload = () => {
+        if (lyricReloadTimer) clearTimeout(lyricReloadTimer)
+        lyricReloadTimer = setTimeout(() => {
+          lyricReloadTimer = null
+          useGlobalPlayStatusStore().refreshActiveLyrics()
+        }, 60)
+      }
+      hostEventCleanups.push(() => {
+        if (lyricReloadTimer) {
+          clearTimeout(lyricReloadTimer)
+          lyricReloadTimer = null
+        }
+      })
+      hostEventCleanups.push(
+        bindPlaybackOperations(
+          () => {
+            if (!crossfadeManager.isFinalizingCurrentAdvance()) crossfadeManager.cancel()
+          },
+          scheduleLyricReload
+        )
+      )
       stopAccountWatch = watch(pluginAccountItems, () => void refreshPluginAccounts(), {
         immediate: true
       })
@@ -974,7 +1262,10 @@ onBeforeUnmount(() => {
   changed?.()
   stopRouteWatch?.()
   finish(false)
+  resolveAiDialog({ accepted: false, text: '', model: '' })
+  resolveAiWidget({ selected: false, value: null, submitted: false, prompt: '', action: 'cancelled', answers: {} })
   for (const item of progress.values()) item.close()
+  progress.clear()
 })
 </script>
 
@@ -1011,5 +1302,31 @@ onBeforeUnmount(() => {
   line-height: 1.7;
   color: var(--td-text-color-secondary);
   font-size: 13px;
+}
+.grant-fee-warning {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  background: rgba(255, 149, 0, 0.1);
+  display: grid;
+  gap: 6px;
+}
+.grant-fee-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #c96a00;
+}
+.grant-fee-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--td-text-color-primary);
+}
+.grant-fee-meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--td-text-color-secondary);
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 149, 0, 0.26);
 }
 </style>

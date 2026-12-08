@@ -5,6 +5,10 @@ import { MessagePlugin } from '@renderer/plugin/notifications'
 import { defaultRequest, Request } from '@renderer/utils/request'
 import { settingsSyncService } from '@renderer/services/SettingsSyncService'
 import { CERU_API_RESOURCE } from '@common/api/resources'
+import {
+  describeOAuthCallbackFailure,
+  normalizeOAuthCallbackUrl
+} from '@renderer/utils/auth/oauthCallback'
 import config from '../config'
 import router from '@renderer/router'
 
@@ -29,7 +33,8 @@ export const useAuthStore = defineStore(
         }
       } catch (error: any) {
         console.error('Failed to init auth:', error)
-        if (error.cause.status >= 400 && error.cause.status < 500) {
+        const causeStatus = error?.cause?.status
+        if (typeof causeStatus === 'number' && causeStatus >= 400 && causeStatus < 500) {
           MessagePlugin.error('登录过期，请重新登录')
           outlogin()
         } else {
@@ -42,9 +47,16 @@ export const useAuthStore = defineStore(
 
     const login = async () => {
       try {
-        await logtoClient.signIn(redirectUri)
+        // 附带 ui_locales=zh-CN 置于查询串末尾，既默认渲染中文授权页，也避免外部浏览器/启动器在 URL 尾部追加斜杠或截断时破坏 resource 参数
+        await logtoClient.signIn({
+          redirectUri,
+          extraParams: {
+            ui_locales: 'zh-CN'
+          }
+        })
       } catch (error) {
         console.error('Sign in failed:', error)
+        MessagePlugin.error('发起登录请求失败，请检查网络连接')
       }
     }
 
@@ -77,13 +89,25 @@ export const useAuthStore = defineStore(
       }
     }
 
-    const handleCallback = async (callbackUrl: string) => {
+    const handleCallback = async (rawCallbackUrl: string) => {
+      const callbackUrl = normalizeOAuthCallbackUrl(rawCallbackUrl, redirectUri)
       try {
         loading.value = true
-        console.log('Handling callback:', callbackUrl)
 
-        const session = localStorage.getItem('logto:signInSession')
-        console.log('Current session in storage:', session)
+        // 若认证服务端直接返回了 OAuth error 参数（如 invalid_target / access_denied），提前解析并给出明确诊断，避免笼统报错
+        const qIdx = callbackUrl.indexOf('?')
+        if (qIdx >= 0) {
+          const params = new URLSearchParams(callbackUrl.slice(qIdx + 1))
+          if (params.get('error')) {
+            const diag = describeOAuthCallbackFailure(callbackUrl)
+            console.error('[Auth] OIDC callback returned error:', {
+              error: diag.oidcError,
+              description: diag.oidcDescription
+            })
+            MessagePlugin.error(diag.userMessage)
+            return
+          }
+        }
 
         await logtoClient.handleSignInCallback(callbackUrl)
         await updateUserInfo()
@@ -94,8 +118,14 @@ export const useAuthStore = defineStore(
           MessagePlugin.error('登录失败')
         }
       } catch (error) {
-        console.error('Callback handling failed:', error)
-        MessagePlugin.error('登录回调处理失败')
+        const diag = describeOAuthCallbackFailure(callbackUrl, error)
+        console.error('[Auth] Callback handling failed:', {
+          sdkCode: diag.sdkCode,
+          oidcError: diag.oidcError,
+          oidcDescription: diag.oidcDescription,
+          error
+        })
+        MessagePlugin.error(diag.userMessage)
       } finally {
         loading.value = false
       }

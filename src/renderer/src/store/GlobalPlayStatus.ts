@@ -408,7 +408,16 @@ export const useGlobalPlayStatusStore = defineStore(
      * （`crlyric` 为 undefined），此时重跑整条 `prepareSong` 代价过高，而且第二次
      * 请求的空结果还会覆盖掉迟到的回填。这里只做一次歌词请求，命中缓存即可返回。
      */
-    async function reloadLyricsOnly(song: SongList) {
+    let lyricHookEpoch = 0
+    let lyricReloadSeq = 0
+    function refreshActiveLyrics() {
+      lyricHookEpoch++
+      const currentSong = player.songInfo as SongList | undefined
+      if (currentSong?.songmid) void reloadLyricsOnly(currentSong, true)
+    }
+
+    async function reloadLyricsOnly(song: SongList, force = false) {
+      const seq = ++lyricReloadSeq
       const key = keyOf(song)
       const clean = JSON.parse(JSON.stringify(toRaw(song))) as SongList
       try {
@@ -425,9 +434,10 @@ export const useGlobalPlayStatusStore = defineStore(
               id: String(clean.songmid)
             }
           })
-          if (parsed?.error) return
+          if (seq !== lyricReloadSeq || parsed?.error) return
           // 期间用户可能已切走或已被别的路径填上，过期结果直接丢弃
-          if (key !== keyOf(player.songInfo as SongList) || player.lyrics.crlyric) return
+          if (key !== keyOf(player.songInfo as SongList) || (!force && player.lyrics.crlyric))
+            return
           if (parsed) {
             player.lyrics.crlyric = playSettingStore.getIsGrepLyricInfo
               ? filterLyricInfo(parsed, playSettingStore.getStrictGrep)
@@ -442,8 +452,9 @@ export const useGlobalPlayStatusStore = defineStore(
           grepLyricInfo: playSettingStore.getIsGrepLyricInfo,
           useStrictMode: playSettingStore.getStrictGrep
         })
-        if (key !== keyOf(player.songInfo as SongList) || player.lyrics.crlyric) return
-        backfillLyrics(song, result?.crlyric)
+        if (seq !== lyricReloadSeq) return
+        if (key !== keyOf(player.songInfo as SongList) || (!force && player.lyrics.crlyric)) return
+        backfillLyrics(song, result?.crlyric, force)
       } catch (error) {
         if (clean?.source === 'local') reportLocalLyricError(String(song.songmid), error)
       }
@@ -460,10 +471,10 @@ export const useGlobalPlayStatusStore = defineStore(
      * 判断刻意与 `commitPrepared` / `updatePlayerInfo` 用同一套 songKey，
      * 避免把上一首的歌词贴到新歌上。
      */
-    function backfillLyrics(song: SongList, crlyric: unknown) {
+    function backfillLyrics(song: SongList, crlyric: unknown, force = false) {
       if (!crlyric) return
-      // 已经通过正常路径拿到了歌词，无需回填
-      if (player.lyrics.crlyric) return
+      // 已经通过正常路径拿到了歌词，无需回填（force=true 时用于歌词 Hook 变更后强制重算）
+      if (!force && player.lyrics.crlyric) return
       // 用户已经切走 —— 迟到的结果属于上一首
       if (keyOf(song) !== keyOf(player.songInfo as SongList)) return
       const lines = sanitizeLyricLines(toPlayerLyrics(crlyric as any))
@@ -592,6 +603,7 @@ export const useGlobalPlayStatusStore = defineStore(
           : lyric
       }
       const __t0 = performance.now()
+      const lyricEpoch = lyricHookEpoch
 
       // 超时只结束等待，仍保留本次准备拿到的最终歌词。
       // 结果可能在超时后、音频就绪并 commitPrepared 前到达；此时 player 还是
@@ -615,7 +627,7 @@ export const useGlobalPlayStatusStore = defineStore(
             // 加载流程）它就被 abort 了。但 abort 只代表「这次请求不再阻塞切歌」，
             // 不代表结果作废：歌词已经成功取回，此时用户往往还停在这首歌上。
             // 是否该写入交给 backfillLyrics 用 songKey 判断（它只认「当前歌是否就是这首」）。
-            void backfillLyrics(clean, r)
+            if (lyricEpoch === lyricHookEpoch) void backfillLyrics(clean, r)
             return r
           })
           .catch((error) => {
@@ -676,11 +688,16 @@ export const useGlobalPlayStatusStore = defineStore(
         get lines() {
           return resolvedLyrics ? sanitizeLyricLines(toPlayerLyrics(resolvedLyrics)) : []
         },
+        lyricEpoch,
         dispose
       }
     }
 
-    function commitPrepared(prepared: Awaited<ReturnType<typeof prepareSong>>) {
+    function commitPrepared(
+      prepared: Omit<Awaited<ReturnType<typeof prepareSong>>, 'lyricEpoch'> & {
+        lyricEpoch?: number
+      }
+    ) {
       metadataRevision++
       const nextKey = songKey(prepared.song)
       // 是否换歌了 —— 必须在覆盖 preparedSongKey / player.songInfo 之前判断
@@ -708,6 +725,10 @@ export const useGlobalPlayStatusStore = defineStore(
       player.isLoading = false
       applyCoverColors(prepared.colors)
       updateCommon(prepared.song)
+      // 启动/切歌加载期间若歌词 Hook 刚完成注册或切换，立即按最新 Hook 补刷一次
+      if (prepared.lyricEpoch !== undefined && prepared.lyricEpoch !== lyricHookEpoch) {
+        void reloadLyricsOnly(prepared.song, true)
+      }
 
       // SMTC 统一在此同步：UI 提交了什么，系统媒体卡片就显示什么。
       // 封面用已加载好的那张(prepared.cover)，由 useSmtc 转成 data URL，
@@ -961,6 +982,8 @@ export const useGlobalPlayStatusStore = defineStore(
       history,
       recordHistory,
       reloadSnapshot,
+      reloadLyricsOnly,
+      refreshActiveLyrics,
       prepareSong,
       commitPrepared,
       commitTransitionSong,

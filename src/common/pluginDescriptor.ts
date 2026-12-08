@@ -5,6 +5,8 @@ import type {
   StyleContribution,
   ViewDeclaration,
   ActionDeclaration,
+  AIToolDeclaration,
+  AISkillDeclaration,
   ImporterDeclaration,
   LyricConverterDeclaration,
   AccountDeclaration,
@@ -26,6 +28,8 @@ export type AccountInfo = AccountDeclaration & {
   legacy?: { view: string; action: string; logoutAction?: string }
 } & { pluginId: string }
 export type ActionInfo = ActionDeclaration & { pluginId: string }
+export type AIToolInfo = AIToolDeclaration & { pluginId: string }
+export type AISkillInfo = AISkillDeclaration & { pluginId: string }
 export type PermissionInfo = PermissionDeclaration & { pluginId: string }
 export type ViewInfo = Omit<ViewDeclaration, 'kind'> & {
   kind: ViewDeclaration['kind'] | 'schema'
@@ -57,12 +61,19 @@ export interface PluginDescriptor {
   description?: string
   author?: string
   homepage?: string
+  engines?: {
+    hostApi: string
+    logicRuntime: string
+    ceruMusic?: string
+  }
   hasShareResolver: boolean
   providers: ProviderInfo[]
   importers: ImporterInfo[]
   lyricConverters: LyricConverterInfo[]
   accounts: AccountInfo[]
   actions: ActionInfo[]
+  aiTools: AIToolInfo[]
+  aiSkills: AISkillInfo[]
   permissions: PermissionInfo[]
   views: ViewInfo[]
   pages: PageInfo[]

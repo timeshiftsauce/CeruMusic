@@ -2,8 +2,6 @@
 import AccountCollections from '@renderer/components/AccountCollections.vue'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { songKey } from '@common/musicItem'
-import type { LibraryPlaylist } from '@shiqianjiang/ceru-plugin-sdk'
-import PluginPlaylistSections from '@renderer/components/PluginPlaylistSections.vue'
 import { calculateBestQuality } from '@common/utils/quality'
 import PlaylistLoadError from '@renderer/components/Music/PlaylistLoadError.vue'
 import { playlistLoadErrorMessage } from '@renderer/utils/playlist/loadError'
@@ -267,24 +265,16 @@ const isPlaylistShare = computed(() => {
 })
 
 // 获取歌单歌曲列表
-const loadedSectionPlaylist = ref<LibraryPlaylist>()
 const favoritesCollectionId=ref<string|null>(null)
 watch(()=>[route.params.id,isLocalPlaylist.value],async(_value,_previous,onCleanup)=>{
   let current=true;onCleanup(()=>{current=false});favoritesCollectionId.value=null
   if(!isLocalPlaylist.value)return
   try{const result=await desktopBridge.api.songList.getFavoritesId();if(current && result.success)favoritesCollectionId.value=result.data??null}catch{}
 },{immediate:true})
-const sectionPlaylist = computed(() => {
-  const playlist = loadedSectionPlaylist.value
-  if (loading.value || isPlaylistShare.value || playlist?.ref.id !== route.params.id) return
-  const location = isCloudUserPlaylist.value ? 'cloud' : isLocalPlaylist.value ? 'local' : undefined
-  return playlist?.ref.location === location ? playlist : undefined
-})
 const bgImageLoaded = ref(false)
 const bgImageFromRoute = ref(false)
 
 const fetchPlaylistSongs = async () => {
-  loadedSectionPlaylist.value = undefined
   try {
     networkLoadError.value = ''
     loading.value = true
@@ -372,9 +362,6 @@ const fetchLocalPlaylistSongs = async () => {
       const playlistResult = await desktopBridge.api.songList.getById(playlistId)
       if (playlistResult.success && playlistResult.data) {
         const playlist = playlistResult.data
-        if (playlist.id === route.params.id && isLocalPlaylist.value && !isPlaylistShare.value) {
-          loadedSectionPlaylist.value = { ref: { id: playlist.id, location: 'local' }, name: playlist.name, description: playlist.description, trackCount: result.data.length, writable: true }
-        }
 
         // Merge meta from backend with current meta (which may contain cloudId from router)
         const currentMeta = playlistInfo.value.meta || {}
@@ -441,9 +428,6 @@ const fetchCloudUserPlaylist = async (reset = false) => {
       cloudNextPos.value
     )
 
-    if (reset && cloudId === route.params.id && isCloudUserPlaylist.value && !isPlaylistShare.value) {
-      loadedSectionPlaylist.value = { ref: { id: cloudId, location: 'cloud' }, name: playlistInfo.value.title || '云端歌单', trackCount: total, writable: true }
-    }
     const localMappedSongs = cloudSongs.map(mapCloudSongToLocal)
 
     if (reset) {
@@ -1851,7 +1835,6 @@ const filteredMoreActions = computed(() =>
       </div>
 
       <div v-else class="song-list-wrapper">
-        <PluginPlaylistSections v-if="sectionPlaylist" class="detail-plugin-sections" :playlist="sectionPlaylist" />
         <AccountCollections v-if="isLocalPlaylist && favoritesCollectionId===route.params.id" capability="likes" />
         <PlaylistLoadError
           v-if="networkLoadError"
@@ -2242,11 +2225,6 @@ const filteredMoreActions = computed(() =>
   }
 }
 
-.detail-plugin-sections {
-  flex: 0 1 auto;
-  max-height: 30vh;
-  overflow: auto;
-}
 .song-list-wrapper {
   height: 100%;
   display: flex;

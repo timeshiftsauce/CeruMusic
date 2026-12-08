@@ -2,15 +2,15 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { ref, reactive, toRaw, onActivated, onDeactivated } from 'vue'
 import { readLocalMusicMetadata } from '@renderer/utils/localMusicMetadata'
-import { useMessage, useDialog } from 'naive-ui'
-import { interceptNativeMessages } from '@renderer/plugin/notifications'
+import { useDialog } from 'naive-ui'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { SearchIcon } from 'tdesign-icons-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import { pluginContributions } from '@renderer/services/pluginState'
 
 const route = useRoute()
 const router = useRouter()
-const message = interceptNativeMessages(useMessage())
+const message = MessagePlugin
 const dialog = useDialog()
 
 const songPath = ref('')

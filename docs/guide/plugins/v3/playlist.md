@@ -46,7 +46,7 @@ const tracks = await ctx.library.playlists.getTracks({
 })
 ~~~
 
-list 和 getTracks 都可能返回分页结果。继续请求时把 nextCursor 原样传回。writable 为 false 时不要写入。
+list 和 getTracks 都可能返回分页结果。为兼容已有插件，本地歌单在不传 `cursor` 和 `limit` 时默认一次返回当前歌单曲目（上限 5000 首）；显式传入 `cursor` 或 `limit`（`1..500`）时按页切片并返回 `nextCursor`，继续请求时把 `nextCursor` 原样传回。writable 为 false 时不要写入。
 
 ## 创建本地歌单
 

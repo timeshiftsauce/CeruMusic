@@ -40,6 +40,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '@renderer/store'
 import { settingsSyncService } from '@renderer/services/SettingsSyncService'
 import AudioOutputSettings from '@renderer/components/Settings/AudioOutputSettings.vue'
+import AgentCopilotDrawer from '@renderer/components/AI/AgentCopilotDrawer.vue'
 import { useAudioOutputStore } from '@renderer/store/audioOutput'
 import { tryShowListenTogetherInvite } from '@renderer/services/listenTogetherInvite'
 
@@ -691,7 +692,7 @@ onUnmounted(() => {
             <AudioOutputSettings :embedded="true" />
           </t-dialog>
           <GlobalAudio />
-          <FloatBall />
+          <AgentCopilotDrawer v-if="!isWelcomeRoute" />
           <PluginNoticeDialog />
           <UpdateProgress />
           <t-guide v-model="guideCurrent" :steps="guideSteps" @change="onGuideChange" />

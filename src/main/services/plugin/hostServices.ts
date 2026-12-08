@@ -60,23 +60,94 @@ export class HostServices {
   accessSignal(signal?: AbortSignal) {
     return signal ? AbortSignal.any([signal,this.accessLifetime.signal]) : this.accessLifetime.signal
   }
-  private async runFavorite(pluginId: string, input: OperationInputs['track.like'], signal: AbortSignal, originalSong?: unknown) {
+  private async runFavorite(
+    pluginId: string,
+    input: OperationInputs['track.like'],
+    signal: AbortSignal,
+    originalSong?: unknown
+  ): Promise<boolean> {
     signal.throwIfAborted()
-    await libraryBus.run('track.like',input,{kind:'plugin',pluginId,runtime:3},async selected => {
-      if (!('liked' in selected)) throw Error('无效的收藏操作')
-      signal.throwIfAborted()
-      const same = selected.track.ref.providerId === input.track.ref.providerId && selected.track.ref.id === input.track.ref.id
-      const original = same ? originalSong : undefined
-      if (!original) toolInput('track.like',selected)
-      await callPluginUI(this.owner(),'operation.applyFavorite',{...selected,original},signal)
-    })
+    let appliedLiked: boolean | undefined
+    const outcome = await libraryBus.run(
+      'track.like',
+      input,
+      { kind: 'plugin', pluginId, runtime: 3 },
+      async (selected) => {
+        if (!('liked' in selected)) throw Error('无效的收藏操作')
+        signal.throwIfAborted()
+        const same =
+          selected.track.ref.providerId === input.track.ref.providerId &&
+          selected.track.ref.id === input.track.ref.id
+        const original = same ? originalSong : undefined
+        if (!original) toolInput('track.like', selected)
+        await callPluginUI(this.owner(), 'operation.applyFavorite', { ...selected, original }, signal)
+        appliedLiked = selected.liked
+      }
+    )
     signal.throwIfAborted()
+    if (outcome.prevented || appliedLiked === undefined) return !input.liked
+    return appliedLiked
   }
-  async namedFavorites(pluginId: string, refs: ResourceRef[], liked: boolean, signal: AbortSignal) {
-    const rows: {track:OperationTrack;song:unknown}[] = await callPluginUI(this.owner(),'operation.favoriteSongs',{refs,liked},signal)
-    for (const {track,song} of rows) await this.runFavorite(pluginId,{track,liked},signal,song)
+  hydrateTrackTarget(item: unknown): unknown {
+    if (item && typeof item === 'object' && !Array.isArray(item) && !('ref' in item)) {
+      const refCandidate = item as Record<string, any>
+      const providerId = String(refCandidate.providerId ?? refCandidate.source ?? '')
+      const id = String(refCandidate.id ?? '')
+      if (providerId && id) {
+        const normalizedRef: ResourceRef = refCandidate.connectionId
+          ? {
+              kind: 'track',
+              pluginId: refCandidate.pluginId,
+              providerId,
+              connectionId: refCandidate.connectionId,
+              id
+            }
+          : {
+              kind: 'track',
+              scope: 'provider',
+              providerId,
+              id
+            }
+        const known =
+          this.musicTracks.get(this.trackKey(normalizedRef)) ??
+          (refCandidate.pluginId
+            ? this.musicTracks.get(
+                this.trackKey({ ...normalizedRef, pluginId: refCandidate.pluginId })
+              )
+            : undefined) ??
+          this.musicTracks.get(this.trackKey({ ...normalizedRef, pluginId: this.owner() }))
+        if (known) return known
+      }
+    }
+    return item
+  }
+  async namedFavorites(pluginId: string, targets: unknown[], liked: boolean, signal: AbortSignal) {
+    const hydrated = targets.map((item) => this.hydrateTrackTarget(item))
+    const rows: { track: OperationTrack; song: unknown }[] = await callPluginUI(
+      this.owner(),
+      'operation.favoriteSongs',
+      { refs: hydrated, liked },
+      signal
+    )
+    for (const { track, song } of rows) await this.runFavorite(pluginId, { track, liked }, signal, song)
     signal.throwIfAborted()
     return null
+  }
+  async toggleFavorite(pluginId: string, target: unknown, signal: AbortSignal): Promise<boolean> {
+    const hydrated = target != null ? this.hydrateTrackTarget(target) : undefined
+    const resolved: { track: OperationTrack; song: unknown; nextLiked: boolean } =
+      await callPluginUI(
+        this.owner(),
+        'operation.resolveToggleFavorite',
+        { target: hydrated },
+        signal
+      )
+    return this.runFavorite(
+      pluginId,
+      { track: resolved.track, liked: resolved.nextLiked },
+      signal,
+      resolved.song
+    )
   }
   private trackKey(ref: ResourceRef) {
     return JSON.stringify([
@@ -94,7 +165,7 @@ export class HostServices {
       ref
     }
   }
-  bindV3(invoke: CallDesktop, endpoint: import('@shiqianjiang/ceru-plugin-core/services').ServiceEndpoint, playbackHooks: Pick<RpcServices,'server.start' | 'server.stop' | 'events.register' | 'hooks.register' | 'hooks.next' | 'hooks.resolveNext' | 'hooks.accountNext' | 'hooks.searchNext' | 'hooks.libraryNext' | 'hooks.windowNext' | 'hooks.lyricsNext' | 'hooks.downloadsNext' | 'hooks.sharingNext' | 'hooks.linksNext' | 'hooks.notificationsNext'>): RpcServices {
+  bindV3(invoke: CallDesktop, endpoint: import('@shiqianjiang/ceru-plugin-core/services').ServiceEndpoint, playbackHooks: Pick<RpcServices,'server.start' | 'server.stop' | 'events.register' | 'hooks.register' | 'hooks.invalidate' | 'hooks.next' | 'hooks.resolveNext' | 'hooks.accountNext' | 'hooks.searchNext' | 'hooks.libraryNext' | 'hooks.windowNext' | 'hooks.lyricsNext' | 'hooks.downloadsNext' | 'hooks.sharingNext' | 'hooks.linksNext' | 'hooks.notificationsNext'>): RpcServices {
     const music =
       (method: Parameters<typeof musicRegistry.invoke>[0]): RpcServices['music.search'] =>
       async ({ args }, ctx) => {
@@ -175,9 +246,14 @@ export class HostServices {
           'services.queue.replace',
           'services.queue.remove',
           'services.queue.reorder',
+          'services.queue.clear',
           'services.favorites.contains',
+          'services.favorites.isLiked',
+          'services.favorites.getCurrent',
+          'services.favorites.list',
           'services.favorites.add',
           'services.favorites.remove',
+          'services.favorites.toggle',
           'services.history.list',
           'services.downloads.list',
           'services.downloads.create',
@@ -214,7 +290,16 @@ export class HostServices {
           'services.devices.select',
           'services.devices.refreshDlna',
           'services.devices.disconnectDlna',
+          'services.ai.getStatus',
           'services.ai.generate',
+          'services.ai.chat',
+          'services.ai.generateJson',
+          'services.ai.promptInput',
+          'services.ai.askQuestions',
+          'services.ai.pickOption',
+          'services.ai.openCopilot',
+          'services.ai.openSettings',
+          'services.ai.askDialog',
           'services.tasks.schedule',
           'services.tasks.cancel',
           'library.playlists.list',
@@ -286,7 +371,12 @@ export class HostServices {
         if (name === 'notification.show') {
           await notificationBus.run(name, input as OperationInputs[typeof name], source, async selected => {
             signal.throwIfAborted()
-            await callPluginUI(this.owner(),'ui.toast',{message:selected.title?selected.title+'：'+selected.body:selected.body,level:selected.level},signal)
+            await callPluginUI(this.owner(),'ui.toast',{
+              title:selected.title,
+              body:selected.body,
+              message:selected.title?selected.title+'：'+selected.body:selected.body,
+              level:selected.level
+            },signal)
           })
           signal.throwIfAborted()
           return null
@@ -452,6 +542,10 @@ export class HostServices {
     writable: boolean,
     size?: number
   ) {
+    if (this.fileHandles.size >= 512) {
+      const oldest = this.fileHandles.keys().next().value
+      if (oldest) this.fileHandles.delete(oldest)
+    }
     const id = randomUUID()
     this.fileHandles.set(id, { path, kind, writable })
     return { kind, id, name: basename(path), ...(kind === 'file' && size != null ? { size } : {}) }
@@ -528,6 +622,9 @@ export class HostServices {
       throw new Error('快捷键声明无效')
     const accelerator = String(request.accelerator || '')
     const previous = this.registeredHotkeys.get(request.id)
+    if (!previous && this.registeredHotkeys.size >= 32) {
+      throw new Error('单个插件最多同时注册 32 个全局快捷键')
+    }
     if (previous) globalShortcut.unregister(previous.accelerator)
     const register = (entry: PluginHotkeyEntry) =>
       globalShortcut.register(entry.accelerator, () => {
@@ -605,6 +702,9 @@ export class HostServices {
     if (!Number.isSafeInteger(intervalMs) || intervalMs < 60_000 || intervalMs > 86_400_000)
       throw new Error('后台任务间隔必须在 1 分钟到 24 小时之间')
     const previous = this.scheduledTasks.get(request.id)
+    if (!previous && this.scheduledTasks.size >= 32) {
+      throw new Error('单个插件最多同时调度 32 个后台定时任务')
+    }
     if (previous) clearInterval(previous)
     const timer = setInterval(() => {
       this.runAction(request.commandId, '插件后台任务执行失败:')

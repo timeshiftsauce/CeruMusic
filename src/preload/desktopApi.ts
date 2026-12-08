@@ -106,6 +106,7 @@ export const desktopApi = {
     marketPreview: (key: string, value: import('@common/pluginMarket').MarketInstall) => ipcRenderer.invoke('plugin:market-preview', key, value),
     marketDismiss: (key: string) => ipcRenderer.invoke('plugin:market-dismiss', key),
     marketInstall: (key: string) => ipcRenderer.invoke('plugin:market-install', key),
+    marketQuickUpdate: (value: import('@common/pluginMarket').MarketInstall) => ipcRenderer.invoke('plugin:market-quick-update', value),
     accountConnections: (pluginId:string,itemId:string,validate?:boolean) => ipcRenderer.invoke('plugin:account-connections',pluginId,itemId,validate),
     accountLikes: (pluginId:string,itemId:string,connection:string,enabled:boolean,ref?:import('@shiqianjiang/ceru-plugin-sdk').ResourceRef)=>ipcRenderer.invoke('plugin:account-likes',pluginId,itemId,connection,enabled,ref),
     accountCollection: (pluginId:string,itemId:string,capability:import('@shiqianjiang/ceru-plugin-sdk').AccountListCapability,connection:string,cursor?:string)=>ipcRenderer.invoke('plugin:account-collection',pluginId,itemId,capability,connection,cursor),
@@ -186,8 +187,15 @@ export const desktopApi = {
     skinChoice: (choice?: { pluginId: string; skinId: string } | null) => ipcRenderer.invoke('plugin:skin-choice', choice),
     regionChoice: (edit: import('@common/pluginSkin').RegionEdit) => ipcRenderer.invoke('plugin:region-choice', edit),
     skinSetting: (edit: import('@common/pluginSkin').SkinSettingEdit) => ipcRenderer.invoke('plugin:skin-setting', edit),
-    mountSurface: (pluginId: string, surfaceId: string, slot?: string, section?: import('@common/pluginPlaylistContext').PlaylistSectionContext, region?: string) =>
-      ipcRenderer.invoke('plugin:mount-surface', pluginId, surfaceId, slot, section, region),
+    mountSurface: (
+      pluginId: string,
+      surfaceId: string,
+      slot?: string,
+      section?: import('@common/pluginPlaylistContext').PlaylistSectionContext,
+      region?: string,
+      slotContext?: import('@common/pluginSlotContext').SlotMountContext
+    ) =>
+      ipcRenderer.invoke('plugin:mount-surface', pluginId, surfaceId, slot, section, region, slotContext),
     surfaceReady: (pluginId: string, surfaceId: string, sessionId: string) =>
       ipcRenderer.invoke('plugin:surface-ready', pluginId, surfaceId, sessionId),
     onSurfaceState: (callback: (event: any) => void) => {
@@ -299,25 +307,136 @@ export const desktopApi = {
       return () => ipcRenderer.removeListener('plugin-add-link', handler)
     }
   },
-  // ai助手
+  // 澜音内置 Agent 与兼容 AI 接口
   ai: {
     ask: (prompt: string) => ipcRenderer.invoke('ai-ask', prompt),
-    askStream: (prompt: string, streamId: string) =>
-      ipcRenderer.invoke('ai-ask-stream', prompt, streamId),
-    onStreamChunk: (callback: (data: { streamId: string; chunk: string }) => void) => {
-      ipcRenderer.on('ai-stream-chunk', (_, data) => callback(data))
-    },
-    onStreamEnd: (callback: (data: { streamId: string }) => void) => {
-      ipcRenderer.on('ai-stream-end', (_, data) => callback(data))
-    },
-    onStreamError: (callback: (data: { streamId: string; error: string }) => void) => {
-      ipcRenderer.on('ai-stream-error', (_, data) => callback(data))
-    },
-    removeStreamListeners: () => {
-      ipcRenderer.removeAllListeners('ai-stream-chunk')
-      ipcRenderer.removeAllListeners('ai-stream-end')
-      ipcRenderer.removeAllListeners('ai-stream-error')
+    startDialogStream: (payload: {
+      streamId?: string
+      prompt: string
+      system?: string
+      temperature?: number
+      maxOutputChars?: number
+    }): Promise<{ streamId: string; model: string }> =>
+      ipcRenderer.invoke('ai:plugin-dialog-start', payload),
+    cancelDialogStream: (streamId: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('ai:plugin-dialog-cancel', streamId),
+    onDialogStreamEvent: (
+      callback: (event: {
+        streamId: string
+        type: 'start' | 'delta' | 'finish' | 'error'
+        delta?: string
+        text?: string
+        model?: string
+        error?: string
+      }) => void
+    ) => {
+      const listener = (_event: Electron.IpcRendererEvent, data: any) => callback(data)
+      ipcRenderer.on('ai:plugin-dialog-event', listener)
+      return () => ipcRenderer.removeListener('ai:plugin-dialog-event', listener)
     }
+  },
+  agent: {
+    getConfig: (): Promise<import('@common/agent/types').AgentConfig> =>
+      ipcRenderer.invoke('agent:get-config'),
+    updateConfig: (
+      patch: Partial<import('@common/agent/types').AgentConfig>
+    ): Promise<import('@common/agent/types').AgentConfig> =>
+      ipcRenderer.invoke('agent:update-config', patch),
+    migrateLegacyConfig: (legacy: {
+      provider?: string
+      apiKey?: string
+      baseURL?: string
+      model?: string
+    }): Promise<import('@common/agent/types').AgentConfig> =>
+      ipcRenderer.invoke('agent:migrate-legacy-config', legacy),
+    testConnection: (
+      draft?: Partial<import('@common/agent/types').AgentConfig>
+    ): Promise<{ ok: boolean; latencyMs: number; reply?: string; error?: string }> =>
+      ipcRenderer.invoke('agent:test-connection', draft),
+    getReasoningProfile: (
+      draft?: Partial<import('@common/agent/types').AgentConfig>
+    ): Promise<import('@common/agent/types').AgentReasoningProfile> =>
+      ipcRenderer.invoke('agent:get-reasoning-profile', draft),
+    listModels: (
+      draft?: Partial<import('@common/agent/types').AgentConfig>,
+      force?: boolean
+    ): Promise<import('@common/agent/types').AgentModelListResult> =>
+      ipcRenderer.invoke('agent:list-models', draft, force),
+    listTools: (): Promise<import('@common/agent/types').AgentToolDescriptor[]> =>
+      ipcRenderer.invoke('agent:list-tools'),
+    setToolPolicy: (
+      toolName: string,
+      policy: import('@common/agent/types').ToolApprovalPolicy | null
+    ): Promise<import('@common/agent/types').AgentToolDescriptor[]> =>
+      ipcRenderer.invoke('agent:set-tool-policy', toolName, policy),
+    listSkills: (): Promise<import('@common/agent/types').AgentSkill[]> =>
+      ipcRenderer.invoke('agent:list-skills'),
+    saveSkill: (
+      input: import('@common/agent/types').AgentSkillInput
+    ): Promise<import('@common/agent/types').AgentSkill[]> =>
+      ipcRenderer.invoke('agent:save-skill', input),
+    toggleSkill: (
+      skillId: string,
+      enabled: boolean
+    ): Promise<import('@common/agent/types').AgentSkill[]> =>
+      ipcRenderer.invoke('agent:toggle-skill', skillId, enabled),
+    deleteSkill: (skillId: string): Promise<import('@common/agent/types').AgentSkill[]> =>
+      ipcRenderer.invoke('agent:delete-skill', skillId),
+    listSessions: (): Promise<import('@common/agent/types').AgentSessionSummary[]> =>
+      ipcRenderer.invoke('agent:list-sessions'),
+    getSession: (sessionId: string): Promise<import('@common/agent/types').AgentSession | null> =>
+      ipcRenderer.invoke('agent:get-session', sessionId),
+    createSession: (title?: string): Promise<import('@common/agent/types').AgentSession> =>
+      ipcRenderer.invoke('agent:create-session', title),
+    deleteSession: (
+      sessionId: string
+    ): Promise<import('@common/agent/types').AgentSessionSummary[]> =>
+      ipcRenderer.invoke('agent:delete-session', sessionId),
+    clearSessions: (): Promise<import('@common/agent/types').AgentSessionSummary[]> =>
+      ipcRenderer.invoke('agent:clear-sessions'),
+    getWelcome: (payload?: {
+      liveContext?: import('@common/agent/types').AgentLiveContextSnapshot | null
+      force?: boolean
+    }): Promise<import('@common/agent/types').AgentWelcomeDigest> =>
+      ipcRenderer.invoke('agent:get-welcome', payload),
+    sendMessage: (payload: {
+      sessionId?: string
+      prompt: string
+      liveContext?: import('@common/agent/types').AgentLiveContextSnapshot | null
+    }): Promise<{ runId: string; sessionId: string; messageId: string }> =>
+      ipcRenderer.invoke('agent:send-message', payload),
+    cancelRun: (runId?: string): Promise<{ ok: boolean }> =>
+      ipcRenderer.invoke('agent:cancel-run', runId),
+    resolveApproval: (
+      decision: import('@common/agent/types').AgentApprovalDecision
+    ): Promise<{ ok: boolean }> => ipcRenderer.invoke('agent:resolve-approval', decision),
+    resolveUserInput: (
+      submission: import('@common/agent/types').AgentUserInputSubmission
+    ): Promise<{ ok: boolean }> => ipcRenderer.invoke('agent:resolve-user-input', submission),
+    onStreamEvent: (
+      callback: (event: import('@common/agent/types').AgentStreamEvent) => void
+    ): (() => void) => {
+      const listener = (
+        _: Electron.IpcRendererEvent,
+        data: import('@common/agent/types').AgentStreamEvent
+      ) => callback(data)
+      ipcRenderer.on('agent:stream-event', listener)
+      return () => ipcRenderer.removeListener('agent:stream-event', listener)
+    },
+    onRendererToolRequest: (
+      callback: (req: import('@common/agent/types').RendererToolInvokeRequest) => void
+    ): (() => void) => {
+      const listener = (
+        _: Electron.IpcRendererEvent,
+        req: import('@common/agent/types').RendererToolInvokeRequest
+      ) => callback(req)
+      ipcRenderer.on('agent:invoke-renderer-tool', listener)
+      return () => ipcRenderer.removeListener('agent:invoke-renderer-tool', listener)
+    },
+    respondRendererTool: (res: import('@common/agent/types').RendererToolInvokeResponse): void => {
+      ipcRenderer.send('agent:renderer-tool-response', res)
+    },
+    openExternal: (url: string): Promise<boolean> => ipcRenderer.invoke('agent:open-external', url)
   },
   // 窗口关闭请求监听（Ctrl+W / Alt+F4）
   windowClose: {

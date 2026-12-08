@@ -906,6 +906,16 @@ onMounted(() => {
   desktopBridge.electron?.ipcRenderer?.on?.('toogleDesktopLyricLock', (_event, lock: boolean) => {
     lyricConfig.isLock = !!lock
   })
+  desktopBridge.electron?.ipcRenderer?.on?.(
+    'desktop-lyric-bounds-sync',
+    (_event, bounds: { x?: number; y?: number; width?: number; height?: number }) => {
+      if (!bounds) return
+      if (typeof bounds.x === 'number') cachedBounds.x = bounds.x
+      if (typeof bounds.y === 'number') cachedBounds.y = bounds.y
+      if (typeof bounds.width === 'number' && bounds.width > 0) cachedBounds.width = bounds.width
+      if (typeof bounds.height === 'number' && bounds.height > 0) cachedBounds.height = bounds.height
+    }
+  )
   desktopBridge.electron?.ipcRenderer
     ?.invoke?.('get-desktop-lyric-option')
     .then((opt: any) => {

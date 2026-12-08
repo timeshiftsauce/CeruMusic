@@ -55,7 +55,8 @@
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { ref, computed, onMounted, onUnmounted, toRaw } from 'vue'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { appEntryQueue } from '@renderer/services/entryQueue'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { refreshPluginContributions } from '@renderer/services/pluginState'

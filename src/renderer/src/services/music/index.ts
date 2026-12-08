@@ -1,5 +1,6 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
-import { LoadingPlugin, NotifyPlugin } from 'tdesign-vue-next'
+import { LoadingPlugin } from 'tdesign-vue-next'
+import { NotifyPlugin } from '@renderer/plugin/notifications'
 
 import {
   ServiceNamesType,

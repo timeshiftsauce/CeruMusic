@@ -16,12 +16,18 @@
       <div class="market-tools">
         <div
           class="filters"
-          :style="{ '--filter-index': filters.indexOf(filter) }"
+          :style="{
+            '--filter-index': filters.indexOf(filter),
+            '--filter-count': filters.length
+          }"
           role="group"
-          aria-label="插件协议版本"
+          aria-label="插件协议版本与状态"
         >
           <button v-for="f in filters" :key="f" :aria-pressed="filter === f" @click="filter = f">
             {{ f }}
+            <span v-if="f === '可更新' && updatableInCatalogCount > 0" class="filter-count">{{
+              updatableInCatalogCount
+            }}</span>
           </button>
         </div>
         <t-input
@@ -77,20 +83,46 @@
               <span class="protocol">V{{ entry.apiVersion }}</span>
             </div>
             <p class="summary" :title="entry.description">{{ entry.description }}</p>
+            <div v-if="cardBadges(entry).length" class="req-pills" aria-label="版本与内核要求">
+              <span
+                v-for="badge in cardBadges(entry)"
+                :key="badge.kind"
+                class="req-pill"
+                :class="{ mismatch: !badge.ok }"
+                :title="
+                  !badge.ok ? entryCompat(entry).reasons.join('；') : '当前澜音环境已满足此要求'
+                "
+              >
+                {{ badge.label }}
+              </span>
+            </div>
             <footer>
-              <span class="version">{{ entry.version }}</span>
+              <span class="version">
+                {{
+                  installed[entry.id] &&
+                  installed[entry.id].runtime === entry.apiVersion &&
+                  installed[entry.id].version !== entry.version &&
+                  label(entry) === '更新'
+                    ? installed[entry.id].version + ' → ' + entry.version
+                    : entry.version
+                }}
+              </span>
               <button
                 class="entry-action"
-                :class="{ ready: available(entry) }"
-                :disabled="!available(entry) || !!working || !inventoryReady"
-                @click="selectEntry(entry)"
+                :class="{
+                  ready: available(entry),
+                  incompatible: !entryCompat(entry).compatible
+                }"
+                :title="!entryCompat(entry).compatible ? entryCompat(entry).reasons.join('；') : ''"
+                :disabled="!available(entry) || isEntryBusy(entry) || !inventoryReady"
+                @click="handleCardAction(entry)"
               >
-                <t-icon v-if="working === entry.id" name="loading" class="spin" />
+                <t-icon v-if="isEntryBusy(entry)" name="loading" class="spin" />
                 <t-icon
                   v-else-if="available(entry)"
                   :name="installed[entry.id] ? 'arrow-up' : 'download'"
                 />
-                {{ working === entry.id ? '处理中' : label(entry) }}
+                {{ isEntryBusy(entry) ? '处理中' : label(entry) }}
               </button>
             </footer>
           </article>
@@ -110,51 +142,180 @@
       </Transition>
     </div>
 
-    <t-dialog
-      v-model:visible="nodesOpen"
-      header="网络节点"
-      width="min(480px, 92vw)"
-      attach="body"
-      :confirm-btn="{ content: '保存并测速', loading: saving }"
-      cancel-btn="取消"
-      @confirm="saveNodes"
-    >
-      <div class="node-dialog">
-        <p>自动模式按完整目录的响应时间选择线路，下载失败时尝试下一条。</p>
-        <div class="routes" role="radiogroup" aria-label="市场下载线路">
-          <label
-            v-for="node in draftNodes"
-            :key="node.id"
-            class="route-row"
-            :class="{ chosen: draftRoute === node.id }"
+    <DialogRoot v-model:open="nodesOpen">
+      <DialogPortal>
+        <Transition name="apple-overlay">
+          <DialogOverlay v-if="nodesOpen" class="au-overlay" />
+        </Transition>
+
+        <Transition name="apple-sheet">
+          <DialogContent
+            v-if="nodesOpen"
+            class="pm-node-sheet"
+            @escape-key-down="nodesOpen = false"
           >
-            <input type="radio" v-model="draftRoute" :value="node.id" name="market-route" />
-            <span>{{ node.name }}</span>
-            <small v-if="node.id === 'auto'">推荐</small>
-            <small v-else>{{ latency(node.id) }}</small>
-            <button
-              v-if="draftMirrors.includes(node.id)"
-              type="button"
-              class="remove"
-              :aria-label="'移除 ' + node.name"
-              @click.prevent="removeNode(node.id)"
-            >
-              <t-icon name="close" />
-            </button>
-          </label>
-        </div>
-        <label class="field-label" for="market-mirror">添加 GitHub 代理前缀</label>
-        <div class="add-node">
-          <input
-            id="market-mirror"
-            v-model.trim="newMirror"
-            placeholder="https://proxy.example.com"
-            @keydown.enter.prevent="addNode"
-          /><button @click="addNode" :disabled="!newMirror">添加</button>
-        </div>
-        <p v-if="nodeError" class="field-error" role="alert">{{ nodeError }}</p>
-      </div>
-    </t-dialog>
+            <header class="pm-node-header">
+              <div class="pm-node-hero">
+                <div class="pm-node-squircle" :class="{ 'is-probing': refreshing }">
+                  <Globe :size="20" />
+                </div>
+                <div class="pm-node-titles">
+                  <DialogTitle class="pm-node-title">网络节点与测速</DialogTitle>
+                  <DialogDescription class="pm-node-desc">
+                    自动模式按完整目录响应时间优选最快线路，异常时自动回退
+                  </DialogDescription>
+                </div>
+              </div>
+
+              <div class="pm-node-head-actions">
+                <button
+                  type="button"
+                  class="pm-retest-pill"
+                  :disabled="refreshing || saving"
+                  @click="probeNodesNow"
+                >
+                  <RefreshCw :size="12.5" :class="{ 'is-spin': refreshing }" />
+                  <span>{{ refreshing ? '正在测速…' : '立即测速' }}</span>
+                </button>
+                <DialogClose as-child>
+                  <button type="button" class="pm-close-circle" aria-label="关闭">
+                    <X :size="15" />
+                  </button>
+                </DialogClose>
+              </div>
+            </header>
+
+            <div ref="nodeBodyShellRef" class="pm-node-body-shell">
+              <div ref="nodeBodyInnerRef" class="pm-node-body">
+                <RadioGroupRoot
+                  v-model="draftRoute"
+                  class="pm-route-list"
+                  aria-label="市场下载线路"
+                >
+                  <TransitionGroup name="pm-route-flip">
+                    <RadioGroupItem
+                      v-for="node in draftNodes"
+                      :key="node.id"
+                      :value="node.id"
+                      class="pm-route-card"
+                    >
+                      <span class="au-radio-ring">
+                        <RadioGroupIndicator class="au-radio-dot" />
+                      </span>
+
+                      <div class="pm-route-icon" :class="{ 'is-auto': node.id === 'auto' }">
+                        <Sparkles v-if="node.id === 'auto'" :size="15" />
+                        <Server v-else :size="15" />
+                      </div>
+
+                      <div class="pm-route-copy">
+                        <div class="pm-route-name-row">
+                          <span class="pm-route-name">{{ node.name }}</span>
+                          <span v-if="node.id === 'auto'" class="pm-rec-badge">智能推荐</span>
+                          <span
+                            v-else-if="state?.active === node.id && hasRoute"
+                            class="pm-cur-badge"
+                          >
+                            当前连通
+                          </span>
+                        </div>
+                        <div class="pm-route-sub">
+                          <template v-if="node.id === 'auto'">
+                            {{
+                              refreshing
+                                ? '正在检测所有节点响应延迟…'
+                                : active && hasRoute
+                                  ? `当前优选：${active.name}（${active.ms} ms）`
+                                  : '每次同步自动并发比对全部可用线路'
+                            }}
+                          </template>
+                          <template v-else-if="draftMirrors.includes(node.id)">
+                            自定义 HTTPS 镜像加速节点
+                          </template>
+                          <template v-else>
+                            {{ nodeRouteHint(node.id) }}
+                          </template>
+                        </div>
+                      </div>
+
+                      <div class="pm-route-right">
+                        <Transition name="au-fade-slide" mode="out-in">
+                          <span
+                            v-if="node.id !== 'auto'"
+                            :key="`${refreshing}-${latency(node.id)}`"
+                            class="pm-latency-pill"
+                            :class="`tier-${nodeLatencyTier(node.id)}`"
+                          >
+                            <span v-if="refreshing" class="au-radar-dot"></span>
+                            <WifiOff v-else-if="nodeLatencyTier(node.id) === 'down'" :size="11.5" />
+                            <Wifi v-else :size="11.5" />
+                            <span>{{ latency(node.id) }}</span>
+                          </span>
+                        </Transition>
+
+                        <button
+                          v-if="draftMirrors.includes(node.id)"
+                          type="button"
+                          class="pm-remove-btn"
+                          :aria-label="'移除 ' + node.name"
+                          title="移除此自定义节点"
+                          @click.stop.prevent="removeNode(node.id)"
+                        >
+                          <Trash2 :size="13.5" />
+                        </button>
+                      </div>
+                    </RadioGroupItem>
+                  </TransitionGroup>
+                </RadioGroupRoot>
+
+                <div class="pm-custom-section">
+                  <label class="pm-field-label" for="market-mirror">添加自定义 GitHub 代理前缀</label>
+                  <div class="pm-add-capsule">
+                    <input
+                      id="market-mirror"
+                      v-model.trim="newMirror"
+                      placeholder="https://proxy.example.com"
+                      @keydown.enter.prevent="addNode"
+                    />
+                    <button
+                      type="button"
+                      class="pm-add-btn"
+                      :disabled="!newMirror"
+                      @click="addNode"
+                    >
+                      <Plus :size="13.5" />
+                      <span>添加</span>
+                    </button>
+                  </div>
+                  <Transition name="au-fade-slide">
+                    <p v-if="nodeError" class="pm-field-error" role="alert">{{ nodeError }}</p>
+                  </Transition>
+                </div>
+              </div>
+            </div>
+
+            <footer class="pm-node-footer">
+              <button
+                type="button"
+                class="au-btn is-secondary"
+                @click="nodesOpen = false"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                class="au-btn is-primary"
+                :disabled="saving"
+                @click="saveNodes"
+              >
+                <RefreshCw v-if="saving" :size="13.5" class="is-spin" />
+                <span>{{ saving ? '保存并测速中…' : '保存并测速' }}</span>
+              </button>
+            </footer>
+          </DialogContent>
+        </Transition>
+      </DialogPortal>
+    </DialogRoot>
     <t-dialog
       v-model:visible="detailOpen"
       dialog-class-name="ceru-permission-dialog market-review-dialog"
@@ -201,16 +362,25 @@
           <t-button
             v-if="selected && available(selected)"
             theme="primary"
-            :disabled="!review"
+            :disabled="!review || review.compatibility?.compatible === false"
             @click="install"
             >{{ label(selected) }}</t-button
           >
+          <t-button
+            v-else-if="selected && !entryCompat(selected).compatible"
+            theme="default"
+            disabled
+            :title="entryCompat(selected).reasons.join('；')"
+          >
+            {{ entryCompat(selected).shortReason || '环境不兼容' }}
+          </t-button>
         </div>
       </template>
       <PluginMarketReview
         v-if="selected"
         :entry="selected"
         :node-id="state?.active"
+        :host="hostEnv"
         :review="review"
         :error="reviewError"
         @retry="selectEntry(selected)"
@@ -220,11 +390,35 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, watch, onActivated, onDeactivated, onMounted, onBeforeUnmount, ref } from 'vue'
+import { runStaggerReveal, useFluidShellHeight } from '@renderer/composables/useAppleFluidMotion'
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  RadioGroupIndicator,
+  RadioGroupItem,
+  RadioGroupRoot
+} from 'reka-ui'
+import {
+  Globe,
+  Plus,
+  RefreshCw,
+  Server,
+  Sparkles,
+  Trash2,
+  Wifi,
+  WifiOff,
+  X
+} from 'lucide-vue-next'
 import PluginMarketSkeleton from './PluginMarketSkeleton.vue'
 import PluginMarketReview from './PluginMarketReview.vue'
 import PluginMarketIcon from './PluginMarketIcon.vue'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { pluginInstallErrorMessage } from '@renderer/services/pluginInstallError'
 import { refreshPluginContributions } from '@renderer/services/pluginState'
@@ -232,10 +426,19 @@ import {
   canInstallFromMarket,
   marketAction,
   type MarketEntry,
-  type MarketInstalled,
-  type MarketReview,
-  type MarketState
+  type MarketReview
 } from '@common/pluginMarket'
+import { evaluatePluginCompatibility } from '@common/pluginCompatibility'
+import {
+  hostEnvironment,
+  installedMarketMap,
+  marketCatalogState,
+  marketInventoryReady,
+  quickUpdatePlugin,
+  syncInstalledMarketInventory,
+  syncMarketCatalog,
+  updatingPluginIds
+} from '@renderer/services/pluginMarketUpdates'
 
 const api = desktopBridge.api.plugins
 const signatureLabels: Record<MarketReview['signature'], string> = {
@@ -243,11 +446,12 @@ const signatureLabels: Record<MarketReview['signature'], string> = {
   'verified-untrusted': '签名有效 · 发布者未认证',
   unsigned: '未签名'
 }
-const state = ref<MarketState>()
-const installed = ref<Record<string, MarketInstalled>>({})
-const inventoryReady = ref(false)
+const state = marketCatalogState
+const installed = installedMarketMap
+const inventoryReady = marketInventoryReady
+const hostEnv = hostEnvironment
 const query = ref('')
-const filters = ['全部', 'V3', 'V2'] as const
+const filters = ['全部', 'V3', 'V2', '可更新'] as const
 const filter = ref<(typeof filters)[number]>('全部')
 const refreshing = ref(false),
   working = ref(''),
@@ -261,6 +465,29 @@ const nodesOpen = ref(false),
   draftMirrors = ref<string[]>([])
 const nodeError = ref(''),
   newMirror = ref('')
+const nodeBodyShellRef = ref<HTMLElement | null>(null)
+const nodeBodyInnerRef = ref<HTMLElement | null>(null)
+let nodeGsapCtx: ReturnType<typeof runStaggerReveal> = null
+useFluidShellHeight(nodeBodyShellRef, nodeBodyInnerRef, nodesOpen, {
+  reservePx: 165
+})
+watch(nodesOpen, async (open) => {
+  if (open) {
+    await nextTick()
+    nodeGsapCtx?.revert()
+    nodeGsapCtx = runStaggerReveal(nodeBodyInnerRef.value, '.pm-route-card, .pm-custom-section', {
+      y: 10,
+      stagger: 0.038,
+      duration: 0.36
+    })
+  } else {
+    nodeGsapCtx?.revert()
+    nodeGsapCtx = null
+  }
+})
+onBeforeUnmount(() => {
+  nodeGsapCtx?.revert()
+})
 const active = computed(() => state.value?.routes.find((r) => r.id === state.value?.active))
 const hasRoute = computed(() => active.value?.ms != null)
 const connection = computed(() =>
@@ -270,14 +497,33 @@ const connection = computed(() =>
       ? active.value.name + (hasRoute.value ? ' · ' + active.value.ms + ' ms' : ' · 未连通')
       : '自动选择'
 )
+const entryCompat = (e: MarketEntry) =>
+  evaluatePluginCompatibility(e.requires, e.apiVersion, hostEnv.value)
+const cardBadges = (e: MarketEntry) => entryCompat(e).badges
+const label = (e: MarketEntry) => marketAction(e, installed.value[e.id], hostEnv.value)
+const available = (e: MarketEntry) => canInstallFromMarket(label(e))
+const isEntryBusy = (e: MarketEntry) =>
+  working.value === e.id || updatingPluginIds.value.has(e.id)
+const updatableInCatalogCount = computed(() =>
+  !inventoryReady.value
+    ? 0
+    : (state.value?.entries ?? []).filter((e) => label(e) === '更新').length
+)
 const visible = computed(() => {
   const search = query.value.trim().toLowerCase()
   return (state.value?.entries ?? [])
-    .filter(
-      (e) =>
-        (filter.value === '全部' || filter.value === 'V' + e.apiVersion) &&
+    .filter((e) => {
+      const matchFilter =
+        filter.value === '全部'
+          ? true
+          : filter.value === '可更新'
+            ? label(e) === '更新' || label(e) === '升级至 V3'
+            : filter.value === 'V' + e.apiVersion
+      return (
+        matchFilter &&
         [e.id, e.name, e.author, e.description].some((s) => s.toLowerCase().includes(search))
-    )
+      )
+    })
     .sort((a, b) => b.apiVersion - a.apiVersion || a.name.localeCompare(b.name, 'zh-CN'))
 })
 const draftNodes = computed(() => [
@@ -285,31 +531,13 @@ const draftNodes = computed(() => [
   ...(state.value?.routes.filter((r) => ['direct', 'api', 'cdn'].includes(r.id)) ?? []),
   ...draftMirrors.value.map((id) => ({ id, name: id.replace(/^https:\/\//, '') }))
 ])
-const label = (e: MarketEntry) => marketAction(e, installed.value[e.id])
-const available = (e: MarketEntry) => canInstallFromMarket(label(e))
-let revision = 0,
-  inventoryRead = 0
+let revision = 0
 let stop: (() => void) | undefined
 async function inventory() {
-  const request = ++inventoryRead
   try {
-    const rows = await api.loadAllPlugins()
-    if (request !== inventoryRead) return
-    if (!Array.isArray(rows)) throw Error(rows?.error || '读取本机插件失败')
-    installed.value = Object.fromEntries(
-      rows
-        .filter((row) => row.pluginInfo?.id && !row.shadowBy)
-        .map((row) => [
-          row.pluginInfo.id,
-          { version: row.pluginInfo.version, runtime: row.runtime, development: row.development }
-        ])
-    )
-    inventoryReady.value = true
+    await syncInstalledMarketInventory()
   } catch (err) {
-    if (request === inventoryRead) {
-      inventoryReady.value = false
-      problem.value = pluginInstallErrorMessage(err)
-    }
+    problem.value = pluginInstallErrorMessage(err)
   }
 }
 async function refresh() {
@@ -317,15 +545,21 @@ async function refresh() {
   refreshing.value = true
   problem.value = ''
   try {
-    if (!state.value) state.value = await api.marketState()
-    const result = await api.marketState(true)
-    if (request === revision) state.value = result
+    await syncMarketCatalog(false)
+    await syncMarketCatalog(true)
   } catch (err) {
     if (request === revision) problem.value = pluginInstallErrorMessage(err)
   } finally {
     if (request === revision) refreshing.value = false
   }
   await inventory()
+}
+async function handleCardAction(entry: MarketEntry) {
+  if (label(entry) === '更新') {
+    await quickUpdatePlugin(entry)
+    return
+  }
+  await selectEntry(entry)
 }
 const review = ref<MarketReview>()
 const reviewError = ref('')
@@ -393,6 +627,35 @@ function latency(id: string) {
       : node.ms === null
         ? '不可用'
         : node.ms + ' ms'
+}
+function nodeLatencyTier(id: string): 'probing' | 'fast' | 'good' | 'slow' | 'down' | 'idle' {
+  if (refreshing.value) return 'probing'
+  const node = state.value?.routes.find((r) => r.id === id)
+  if (!state.value?.checkedAt || !node) return 'idle'
+  if (node.ms === null) return 'down'
+  if (node.ms < 260) return 'fast'
+  if (node.ms < 750) return 'good'
+  return 'slow'
+}
+function nodeRouteHint(id: string): string {
+  if (id === 'direct') return 'GitHub 官方源站直连通道'
+  if (id === 'api') return '澜音官方市场镜像接口'
+  if (id === 'cdn') return '全球边缘分发 CDN 加速通道'
+  return id
+}
+async function probeNodesNow() {
+  if (refreshing.value || saving.value) return
+  if (newMirror.value && !addNode()) return
+  try {
+    ++revision
+    state.value = await api.marketPreferences({
+      route: draftRoute.value,
+      mirrors: [...draftMirrors.value]
+    })
+    await refresh()
+  } catch (err) {
+    nodeError.value = pluginInstallErrorMessage(err)
+  }
 }
 function openNodes() {
   if (!state.value) return
@@ -465,7 +728,6 @@ onBeforeUnmount(() => {
   dismissReview()
   stop?.()
   revision++
-  inventoryRead++
 })
 </script>
 
@@ -645,7 +907,7 @@ onBeforeUnmount(() => {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(var(--filter-count, 4), 1fr);
   padding: 3px;
   border-radius: 9px;
   background: var(--td-bg-color-secondarycontainer);
@@ -655,7 +917,7 @@ onBeforeUnmount(() => {
   position: absolute;
   z-index: -1;
   inset: 3px auto 3px 3px;
-  width: calc((100% - 6px) / 3);
+  width: calc((100% - 6px) / var(--filter-count, 4));
   border-radius: 6px;
   background: var(--td-bg-color-container);
   box-shadow: 0 1px 4px #0002;
@@ -675,11 +937,30 @@ onBeforeUnmount(() => {
   color: inherit;
 }
 .filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border-radius: 6px;
-  padding: 4px 13px;
+  padding: 4px 12px;
   min-height: 28px;
   font-size: 13px;
+  white-space: nowrap;
   color: var(--td-text-color-secondary);
+}
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--td-brand-color);
+  color: var(--td-text-color-anti, #fff);
 }
 .filters button[aria-pressed='true'] {
   color: var(--td-text-color-primary);
@@ -755,10 +1036,34 @@ onBeforeUnmount(() => {
   -webkit-box-orient: vertical;
   line-height: 1.65;
   min-height: 3.3em;
-  margin: 13px 0 15px;
+  margin: 13px 0 10px;
   font-size: 13px;
   color: var(--td-text-color-secondary);
   overflow-wrap: anywhere;
+}
+.req-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 11px;
+}
+.req-pill {
+  font-size: 11px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--td-text-color-secondary);
+  background: var(--td-bg-color-secondarycontainer);
+}
+.req-pill.mismatch {
+  color: var(--td-error-color);
+  background: color-mix(in srgb, var(--td-error-color) 12%, transparent);
+  font-weight: 600;
+}
+.entry-action.incompatible {
+  color: var(--td-error-color);
+  background: color-mix(in srgb, var(--td-error-color) 10%, transparent);
 }
 .catalog-card footer {
   margin-top: auto;
@@ -1122,5 +1427,492 @@ onBeforeUnmount(() => {
   font-size: 13px;
   margin: 0;
   flex: 0 0 13px;
+}
+</style>
+
+<style lang="scss">
+.pm-node-sheet {
+  --au-surface: color-mix(in srgb, var(--td-bg-color-container, #ffffff) 94%, transparent);
+  --au-surface-subtle: var(--td-bg-color-secondarycontainer, rgba(120, 128, 142, 0.08));
+  --au-border: color-mix(in srgb, var(--td-component-border, rgba(0, 0, 0, 0.1)) 75%, transparent);
+  --au-text-1: var(--td-text-color-primary, #1d1d1f);
+  --au-text-2: var(--td-text-color-secondary, #6e6e73);
+  --au-text-3: var(--td-text-color-placeholder, #86868b);
+  --au-accent: var(--td-brand-color, #007aff);
+  --au-accent-soft: color-mix(in srgb, var(--au-accent) 12%, transparent);
+
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2601;
+  width: min(530px, calc(100vw - 36px));
+  max-height: min(84vh, 690px);
+  display: flex;
+  flex-direction: column;
+  background: var(--au-surface);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-radius: 22px;
+  border: 1px solid var(--au-border);
+  box-shadow:
+    0 32px 80px -12px rgba(0, 0, 0, 0.34),
+    0 8px 24px -4px rgba(0, 0, 0, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.12) inset;
+  color: var(--au-text-1);
+  overflow: hidden;
+  outline: none;
+  -webkit-app-region: no-drag;
+}
+
+.pm-node-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--au-border) 65%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--au-accent) 5%, transparent) 0%,
+    transparent 100%
+  );
+  flex-shrink: 0;
+}
+
+.pm-node-hero {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pm-node-squircle {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--au-accent);
+  background: var(--au-accent-soft);
+  border: 1px solid color-mix(in srgb, var(--au-accent) 22%, transparent);
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  &.is-probing::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    border-radius: 16px;
+    border: 1.5px solid var(--au-accent);
+    animation: auRadarRipple 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+    pointer-events: none;
+  }
+}
+
+.pm-node-titles {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pm-node-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--au-text-1);
+}
+
+.pm-node-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--au-text-2);
+}
+
+.pm-node-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pm-retest-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--au-border);
+  background: var(--au-surface-subtle);
+  color: var(--au-text-1);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover:not(:disabled) {
+    border-color: var(--au-accent);
+    color: var(--au-accent);
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+
+  .is-spin {
+    animation: auSpin 0.9s linear infinite;
+  }
+}
+
+.pm-close-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: none;
+  background: var(--au-surface-subtle);
+  color: var(--au-text-2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    background: color-mix(in srgb, var(--au-text-1) 12%, transparent);
+    color: var(--au-text-1);
+  }
+}
+
+.pm-node-body-shell {
+  overflow: hidden;
+  will-change: height;
+}
+
+.pm-node-body {
+  padding: 16px 22px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pm-route-list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: min(290px, calc(100dvh - 350px));
+  overflow-y: auto;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--au-text-3) 38%, transparent) transparent;
+
+  &::-webkit-scrollbar {
+    width: 5px;
+    background: transparent;
+  }
+  &::-webkit-scrollbar-track {
+    background: transparent !important;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--au-text-3) 38%, transparent);
+    border-radius: 999px;
+  }
+}
+
+.pm-route-card {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: var(--au-surface-subtle);
+  border: 1.5px solid var(--au-border);
+  color: var(--au-text-1);
+  cursor: pointer;
+  transition:
+    border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.2s ease;
+
+  &:hover {
+    border-color: color-mix(in srgb, var(--au-accent) 42%, var(--au-border));
+    transform: translateY(-1px);
+  }
+
+  &:active {
+    transform: scale(0.984);
+  }
+
+  &[data-state='checked'] {
+    border-color: var(--au-accent);
+    background: color-mix(in srgb, var(--au-accent) 9%, var(--au-surface-subtle));
+    box-shadow: 0 5px 15px color-mix(in srgb, var(--au-accent) 14%, transparent);
+  }
+}
+
+/* 自定义节点增删 FLIP 丝滑列表过渡 */
+.pm-route-flip-move {
+  transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pm-route-flip-enter-active {
+  transition:
+    opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pm-route-flip-leave-active {
+  position: absolute;
+  left: 0;
+  right: 2px;
+  transition:
+    opacity 0.18s ease-in,
+    transform 0.2s ease-in;
+}
+.pm-route-flip-enter-from {
+  opacity: 0;
+  transform: translateY(10px) scale(0.96);
+}
+.pm-route-flip-leave-to {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+.pm-route-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--au-text-2);
+  background: color-mix(in srgb, var(--au-text-1) 6%, transparent);
+
+  &.is-auto {
+    color: var(--au-accent);
+    background: var(--au-accent-soft);
+  }
+}
+
+.pm-route-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pm-route-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pm-route-name {
+  font-size: 13.2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pm-rec-badge,
+.pm-cur-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+}
+
+.pm-rec-badge {
+  background: var(--au-accent);
+  color: #fff;
+}
+
+.pm-cur-badge {
+  color: #16a34a;
+  background: rgba(34, 197, 94, 0.13);
+}
+
+:root[data-theme='dark'] .pm-cur-badge {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.16);
+}
+
+.pm-route-sub {
+  font-size: 11.5px;
+  color: var(--au-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pm-route-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.pm-latency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2.5px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+
+  &.tier-fast {
+    color: #16a34a;
+    background: rgba(34, 197, 94, 0.13);
+  }
+  &.tier-good {
+    color: #d97706;
+    background: rgba(245, 158, 11, 0.14);
+  }
+  &.tier-slow {
+    color: #ea580c;
+    background: rgba(234, 88, 12, 0.14);
+  }
+  &.tier-probing {
+    color: var(--au-accent);
+    background: var(--au-accent-soft);
+  }
+  &.tier-down,
+  &.tier-idle {
+    color: var(--au-text-3);
+    background: color-mix(in srgb, var(--au-text-1) 6%, transparent);
+    font-weight: 500;
+  }
+}
+
+:root[data-theme='dark'] .pm-latency-pill {
+  &.tier-fast {
+    color: #4ade80;
+  }
+  &.tier-good {
+    color: #fbbf24;
+  }
+  &.tier-slow {
+    color: #fb923c;
+  }
+}
+
+.pm-remove-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--au-text-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+
+  &:hover {
+    color: #ef4444;
+    background: rgba(239, 68, 68, 0.12);
+  }
+}
+
+.pm-custom-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.pm-field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--au-text-2);
+}
+
+.pm-add-capsule {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 5px 4px 13px;
+  border-radius: 13px;
+  background: var(--au-surface-subtle);
+  border: 1px solid var(--au-border);
+  transition: border-color 0.15s ease;
+
+  &:focus-within {
+    border-color: var(--au-accent);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--au-text-1);
+    font-size: 12.8px;
+    font-family: inherit;
+
+    &::placeholder {
+      color: var(--au-text-3);
+    }
+  }
+}
+
+.pm-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: none;
+  background: var(--au-accent);
+  color: var(--td-text-color-anti, #fff);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s ease, filter 0.15s ease;
+
+  &:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+}
+
+.pm-field-error {
+  margin: 0;
+  font-size: 12px;
+  color: #ef4444;
+}
+
+.pm-node-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid color-mix(in srgb, var(--au-border) 65%, transparent);
+  background: color-mix(in srgb, var(--au-surface-subtle) 45%, transparent);
+  flex-shrink: 0;
+
+  .is-spin {
+    animation: auSpin 0.9s linear infinite;
+  }
 }
 </style>

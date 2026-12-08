@@ -1,6 +1,6 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
-import { NotifyPlugin, DialogPlugin } from 'tdesign-vue-next'
-import { MessagePlugin } from '@renderer/plugin/notifications'
+import { DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin, NotifyPlugin } from '@renderer/plugin/notifications'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { useSettingsStore } from '@renderer/store/Settings'
 import { toRaw, h } from 'vue'

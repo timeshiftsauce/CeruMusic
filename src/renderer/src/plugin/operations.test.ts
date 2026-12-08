@@ -171,3 +171,41 @@ test('100 changes without hooks stay local; stale snapshots, private songs and r
     else Reflect.deleteProperty(desktopBridge, 'api')
   }
 })
+
+test('notifies lyric hook listeners on startup active hook, multi-plugin lyricsRevision bumps, and toggles', async () => {
+  let update: (snapshot: { revision: number; lyricsRevision?: number; names: string[] }) => void =
+    () => {}
+  const old = Object.getOwnPropertyDescriptor(desktopBridge, 'api')
+  Object.defineProperty(desktopBridge, 'api', {
+    configurable: true,
+    value: {
+      plugins: {
+        onHookNames: (fn: typeof update) => {
+          update = fn
+          return () => {}
+        },
+        hookSnapshot: () =>
+          Promise.resolve({ revision: 1, lyricsRevision: 1, names: ['lyrics.transform'] })
+      }
+    }
+  })
+  const onLyricsHookChanged = jest.fn()
+  const stop = bindPlaybackOperations(undefined, onLyricsHookChanged)
+  try {
+    await Promise.resolve()
+    expect(onLyricsHookChanged).toHaveBeenCalledTimes(1)
+    // Unrelated playback hook does not bump lyricsRevision -> should NOT trigger lyric reload
+    update({ revision: 2, lyricsRevision: 1, names: ['lyrics.transform', 'player.play'] })
+    expect(onLyricsHookChanged).toHaveBeenCalledTimes(1)
+    // Second lyric plugin activates or existing lyric plugin re-registers (names unchanged, lyricsRevision bumps!)
+    update({ revision: 3, lyricsRevision: 2, names: ['lyrics.transform', 'player.play'] })
+    expect(onLyricsHookChanged).toHaveBeenCalledTimes(2)
+    // All lyric plugins disabled
+    update({ revision: 4, lyricsRevision: 3, names: ['player.play'] })
+    expect(onLyricsHookChanged).toHaveBeenCalledTimes(3)
+  } finally {
+    stop()
+    if (old) Object.defineProperty(desktopBridge, 'api', old)
+    else Reflect.deleteProperty(desktopBridge, 'api')
+  }
+})

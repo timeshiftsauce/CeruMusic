@@ -42,6 +42,7 @@ const { liebiao, shengyin } = icons
 import { storeToRefs } from 'pinia'
 import FullPlay from './FullPlay.vue'
 import PlaylistDrawer from './PlaylistDrawer.vue'
+import { useRightSideDrawer } from '@renderer/composables/useRightSideDrawer'
 import KaraokePanel from './KaraokePanel.vue'
 import { useRouter } from 'vue-router'
 import { MicrophoneIcon } from 'tdesign-icons-vue-next'
@@ -434,6 +435,7 @@ const currentSongId = computed(() => userInfo.value.lastPlaySongId)
 const closePlaylist = () => {
   showPlaylist.value = false
 }
+useRightSideDrawer('playlist', showPlaylist, closePlaylist)
 
 // 播放上一首
 // 上一首/下一首由全局播放管理器提供
@@ -450,11 +452,41 @@ let closePlaylistHandler: (() => void) | null = null
 let unsubSlotSwap: (() => void) | null = null
 let unsubCanPlay: (() => void) | null = null
 
-function globalControls(e) {
-  console.log('全局:', e)
-  if (e.detail.name === 'toggleFullPlay') {
+function globalControls(e: any) {
+  const detail = e?.detail || {}
+  if (detail.name === 'toggleFullPlay') {
     toggleFullPlay()
-  } else if (e.detail.name === 'toggleLike') {
+  } else if (detail.name === 'setFullPlay') {
+    const wantOpen = Boolean(detail.open)
+    if (wantOpen && !songInfo.value.songmid) return
+    showFullPlay.value = wantOpen
+    isFull = wantOpen
+  } else if (detail.name === 'setCommentsOverlay') {
+    const wantOpen = Boolean(detail.open)
+    if (wantOpen && !songInfo.value.songmid) return
+    showComments.value = wantOpen
+    if (wantOpen && !showFullPlay.value) {
+      showFullPlay.value = true
+      isFull = true
+    }
+  } else if (detail.name === 'setKaraokeOverlay') {
+    const wantOpen = Boolean(detail.open)
+    if (wantOpen && !songInfo.value.songmid) return
+    showKaraoke.value = wantOpen
+  } else if (detail.name === 'setPlaybackTrace') {
+    const wantOpen = Boolean(detail.open)
+    if (wantOpen && !songInfo.value.songmid) return
+    showPlaybackTrace.value = wantOpen
+  } else if (detail.name === 'setPlaybackRate') {
+    const rate = Number(detail.rate)
+    if (Number.isFinite(rate) && rate > 0) {
+      setPlaybackRate(rate)
+    }
+  } else if (detail.name === 'switchLiveQuality') {
+    if (typeof detail.quality === 'string' && detail.quality.trim()) {
+      void switchQuality(detail.quality.trim())
+    }
+  } else if (detail.name === 'toggleLike') {
     void onToggleLike('shortcut')
   }
 }
@@ -1654,7 +1686,7 @@ watch(showFullPlay, (val) => {
         </div>
 
         <div class="extra-controls">
-          <PluginSlot name="player.actions" />
+          <PluginSlot name="player.actions" placement="bar" />
           <!-- 一起听房间面板入口 —— 仅在房间内显示,点击直接展开房间浮层 -->
           <t-tooltip
             v-if="listenTogetherStore.isInRoom"
@@ -2348,6 +2380,15 @@ watch(showFullPlay, (val) => {
     display: flex;
     align-items: center;
     gap: 10px;
+    color: v-bind(contrastTextColor);
+
+    :deep(.plugin-slot:not(:has([data-surface-empty]))) {
+      width: auto;
+      height: auto;
+      display: inline-flex;
+      align-items: center;
+      overflow: visible;
+    }
 
     .control-btn {
       background: transparent;

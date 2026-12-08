@@ -19,8 +19,19 @@ function handleShareDeepLink(
 
 export function setupDeepLinks() {
   deepLinkRouter.get('oauth/callback', (window, url) => {
-    console.log('Oauth2 授权回调：', url)
-    window.webContents.send('logto-callback', url)
+    // 日志中隐藏一次性 code，保留 error / error_description 供排障
+    const safeLogUrl = url.replace(/([?&]code=)[^&#]+/i, '$1[REDACTED]')
+    console.log('Oauth2 授权回调：', safeLogUrl)
+    const deliver = () => {
+      if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
+        window.webContents.send('logto-callback', url)
+      }
+    }
+    if (window.webContents.isLoadingMainFrame()) {
+      window.webContents.once('did-finish-load', deliver)
+    } else {
+      deliver()
+    }
   })
 
   deepLinkRouter.get('oauth/logout-callback', (_, url) => {

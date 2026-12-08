@@ -23,7 +23,7 @@
  *  - 一起听浮层正在显示
  */
 import { onBeforeUnmount, watch } from 'vue'
-import { NotifyPlugin } from 'tdesign-vue-next'
+import { NotifyPlugin } from '@renderer/plugin/notifications'
 import { useListenTogetherStore } from '@renderer/store/ListenTogether'
 import { useListenTogetherSettingsStore } from '@renderer/store/ListenTogetherSettings'
 import type { ChatMsg } from '@renderer/utils/listenTogether/types'

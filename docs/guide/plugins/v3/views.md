@@ -62,6 +62,7 @@ const { PageHeader } = useHostComponents()
 | `QualityBadge`、`SourceIcon` | `quality` 或 `source`。 |
 | `LyricAdapter`、`AmlLyricPlayer` | 歌词区域渲染，`@line-click` 的时间单位为毫秒。 |
 | `SquareCover`、`VinylRecord`、`ShaderBackground`、`AudioVisualizer` | 封面、黑胶、背景与频谱，取当前区域公开的显示数据。 |
+| `AiStatusBanner`、`AiPromptInput`、`AiQuestionCard`、`AiOptionPills`、`AiMessageCard` | 宿主 AI 模块化交互部件：就绪状态与计费类型横幅（`@configure`）、带灵感胶囊的提问框（`v-model` / `@submit`）、单选/多选追问卡片（`:questions` / `@submit`）、快捷选项胶囊（`@select`）及内置安全 Markdown 排版的 AI 回复卡片（`@copy` / `@retry`）。详见[双向 AI 集成](./ai-agent)。 |
 
 控件样式优先用宿主 CSS 变量，如 `--td-brand-color`、`--td-text-color-primary`、`--td-bg-color-container`。CSS 写在组件的 `<style scoped>` 内。弹层使用当前视图的 `overlay` 作为容器，可使用 SDK 的 `ViewDialog`。将弹层挂到主窗口 `document.body` 会跨出视图生命周期，导致样式或关闭状态无法跟随。
 

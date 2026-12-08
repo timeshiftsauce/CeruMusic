@@ -693,6 +693,45 @@ class AudioManager {
       } catch {}
     }
   }
+
+  /**
+   * 只读检查指定 `<audio>` 元素在 WebAudio 管线中的实时连接与节点状态（供智能体播放链路排障使用）。
+   */
+  inspectElementPipeline(audioElement: HTMLAudioElement | null | undefined): {
+    attached: boolean
+    contextState: AudioContextState | 'uninitialized'
+    sampleRate?: number
+    baseLatencySec?: number
+    sinkId?: string
+    crossfadeGain?: number
+    activeNonZeroEqBands?: number
+  } {
+    if (!audioElement) {
+      return { attached: false, contextState: 'uninitialized' }
+    }
+    const ctx = this.audioContexts.get(audioElement)
+    const src = this.audioSources.get(audioElement)
+    if (!ctx || !src) {
+      return { attached: false, contextState: 'uninitialized' }
+    }
+    const filters = this.equalizers.get(audioElement) || []
+    const cfGain = this.crossfadeGains.get(audioElement)
+    const sinkId = typeof (ctx as any).sinkId === 'string' ? (ctx as any).sinkId : undefined
+    const baseLatency =
+      typeof ctx.baseLatency === 'number' && Number.isFinite(ctx.baseLatency)
+        ? Number(ctx.baseLatency.toFixed(4))
+        : undefined
+
+    return {
+      attached: true,
+      contextState: ctx.state,
+      sampleRate: ctx.sampleRate,
+      ...(baseLatency !== undefined ? { baseLatencySec: baseLatency } : {}),
+      ...(sinkId !== undefined ? { sinkId: sinkId || 'default' } : {}),
+      ...(cfGain ? { crossfadeGain: Number(cfGain.gain.value.toFixed(3)) } : {}),
+      activeNonZeroEqBands: filters.filter((f) => Math.abs(f.gain.value) > 0.05).length
+    }
+  }
 }
 
 export default AudioManager.getInstance()

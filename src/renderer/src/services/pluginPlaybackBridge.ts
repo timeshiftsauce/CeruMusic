@@ -10,6 +10,12 @@ import { ControlAudioStore } from '@renderer/store/ControlAudio'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 import { useListenTogetherStore } from '@renderer/store/ListenTogether'
 import { PlayMode } from '@renderer/types/audio'
+import {
+  checkFavoritesMembership,
+  normalizeFavoriteLookupRef
+} from '@renderer/services/trackFavorites'
+import songListAPI from '@renderer/api/songList'
+import { desktopBridge } from '@renderer/services/desktopBridge'
 
 export const pluginPlaybackMethods = [
   'music.play',
@@ -128,9 +134,20 @@ export async function handlePluginPlayback(method: string, args: unknown[], plug
   if (method === 'services.player.getState') {
     const mode = playback.playMode.value
     const currentSong = useGlobalPlayStatusStore().player.songInfo
+    const hasCurrent = currentSong?.songmid != null
+    let liked = false
+    if (hasCurrent) {
+      try {
+        const membership = await checkFavoritesMembership([currentSong])
+        liked = Boolean(membership.results[0])
+      } catch {
+        liked = false
+      }
+    }
     return {
       status: audio.isPlay ? 'playing' : currentRef ? 'paused' : 'idle',
-      track: currentSong?.songmid != null ? toPluginTrack(currentSong) : null,
+      track: hasCurrent ? toPluginTrack(currentSong) : null,
+      liked,
       positionMs: Math.round((audio.currentTime || 0) * 1000),
       durationMs: Math.round((audio.duration || 0) * 1000),
       volume: Math.max(0, Math.min(1, (audio.volume || 0) / 100)),
@@ -144,19 +161,97 @@ export async function handlePluginPlayback(method: string, args: unknown[], plug
       await playback.handlePlay(pluginId)
       return null
     }
-    assertResourceRef(args[0])
-    const ref = args[0]
-    const song = store.list.find((item) => sameSong(item, ref))
-    if (!song) throw new Error('歌曲不在播放队列中，请先添加歌曲')
-    await playback.playSong(song,{pluginId})
+    const target = args[0] as any
+    if (
+      target &&
+      typeof target === 'object' &&
+      !Array.isArray(target) &&
+      'ref' in target &&
+      'metadata' in target
+    ) {
+      assertContentPage({ items: [target] })
+      const appSong = toAppTrack(target)
+      const existing = store.list.find((item) => sameSong(item, appSong))
+      if (existing) {
+        await playback.playSong(existing, { pluginId })
+      } else {
+        if (useListenTogetherStore().isInRoom) {
+          throw new Error('请先退出一起听，再向本地播放队列添加新歌曲')
+        }
+        await playback.playSong(appSong, {
+          pluginId,
+          beforePlay: (selected: SongList) => {
+            if (!store.list.some((item) => sameSong(item, selected))) {
+              store.list = [...store.list, selected]
+              markPluginQueueChanged()
+            }
+          }
+        })
+      }
+      return null
+    }
+    const ref = normalizeFavoriteLookupRef(target)
+    let song = store.list.find((item) => sameSong(item, ref))
+    if (!song) {
+      const candidates: any[] = [
+        useGlobalPlayStatusStore().player.songInfo,
+        ...useGlobalPlayStatusStore().history
+      ]
+      song = candidates.find((item) => item?.songmid != null && sameSong(item, ref))
+    }
+    if (!song) {
+      try {
+        const localSongs = await desktopBridge.api.localMusic.getList()
+        if (Array.isArray(localSongs)) {
+          song = localSongs.find((item: any) => sameSong(item, ref))
+        }
+      } catch {}
+    }
+    if (!song) {
+      try {
+        const lists = await songListAPI.getAll()
+        if (lists.success && Array.isArray(lists.data)) {
+          for (const list of lists.data) {
+            const songsRes = await songListAPI.getSongs(list.id)
+            if (songsRes.success && Array.isArray(songsRes.data)) {
+              const hit = songsRes.data.find((item: any) => sameSong(item, ref))
+              if (hit) {
+                song = hit as unknown as SongList
+                break
+              }
+            }
+          }
+        }
+      } catch {}
+    }
+    if (!song) {
+      throw new Error('歌曲不在播放队列或本地曲库中，请传入完整歌曲对象(ContentEntity)或先加入队列')
+    }
+    if (!store.list.some((item) => sameSong(item, song!))) {
+      if (useListenTogetherStore().isInRoom) {
+        throw new Error('请先退出一起听，再向本地播放队列添加新歌曲')
+      }
+      await playback.playSong(song, {
+        pluginId,
+        beforePlay: (selected: SongList) => {
+          if (!store.list.some((item) => sameSong(item, selected))) {
+            store.list = [...store.list, selected]
+            markPluginQueueChanged()
+          }
+        }
+      })
+    } else {
+      await playback.playSong(song, { pluginId })
+    }
     return null
   }
   if (method === 'services.player.pause') await playback.handlePause(pluginId)
   else if (method === 'services.player.next') await playback.playNext(pluginId)
   else if (method === 'services.player.previous') await playback.playPrevious(pluginId)
   else if (method === 'services.player.seek') {
-    if (typeof args[0] !== 'number' || !Number.isSafeInteger(args[0]) || args[0] < 0) throw Error('无效的播放位置')
-    await playback.seekTo(args[0] / 1000, pluginId)
+    if (typeof args[0] !== 'number' || !Number.isFinite(args[0]) || args[0] < 0)
+      throw Error('无效的播放位置')
+    await playback.seekTo(Math.round(args[0]) / 1000, pluginId)
   }
   else if (method === 'services.player.setVolume') {
     const volume = Number(args[0])

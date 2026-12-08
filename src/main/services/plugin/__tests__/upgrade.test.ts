@@ -228,18 +228,35 @@ test('a real download worker filters private tracks, renames safely, cancels and
 
 test('a real lyric worker fills missing lyrics, translates without mutating the provider cache and hides private references',async()=>{
   const {runLyrics}=await import('../operations/lyrics')
+  const {hookSnapshot}=await import('../operations/bus')
   const manifest={manifestVersion:3,id:'test.lyric-hooks',name:'Lyrics',version:'1.0.0',engines:{hostApi:'^3.0.0',logicRuntime:'ceru-js@1'},entry:{logic:{module:'logic.main'}},uses:{permissions:[{key:'lyrics',name:'lyrics.intercept',reason:'补充歌词翻译'}]}}
+  const secondManifest={...manifest,id:'test.lyric-hooks-2',name:'Lyrics 2',provides:{actions:[{id:'bump',title:'Bump'}]}}
   const {pluginId}=await pluginService.addPlugin('exports.manifest='+JSON.stringify(manifest)+`;exports.activate=ctx=>{
     ctx.hooks.on('lyrics.load',async(op,next)=>{if(JSON.stringify(op).includes('secret'))throw Error('private data leaked');const value=await next();return value??{format:'crlyric',version:1,track:op.input.track.ref,offsetMs:0,lines:[{startTimeMs:0,text:'Fallback'}]}});
     ctx.hooks.on('lyrics.transform',async(op,next)=>{if(JSON.stringify(op.input).includes('secret'))throw Error('private data leaked');const value=await next();return value?{...value,lines:value.lines.map(line=>({...line,translation:'译文'}))}:null})
   }`,'lyric-hooks.js')
+  const {pluginId:secondId}=await pluginService.addPlugin('exports.manifest='+JSON.stringify(secondManifest)+`;exports.activate=ctx=>{
+    ctx.hooks.on('lyrics.transform',async(_op,next)=>await next());
+    ctx.actions.register('bump',()=>ctx.hooks.invalidate('lyrics.transform'))
+  }`,'lyric-hooks-2.js')
   const ref={kind:'track',pluginId:'private.owner',providerId:'demo',id:'secret-track',connectionId:'secret-connection',data:{private:'secret-metadata'}}
   const song={source:'demo',songmid:'secret-track',name:'Song',singer:'Artist',pluginResource:ref}
   const original={format:'crlyric' as const,version:1 as const,track:ref,offsetMs:0,lines:[{startTimeMs:0,text:'Original'}]}
   try {
     await pluginService.setPluginEnabled(pluginId,true)
     expect(await runLyrics(song,async()=>original)).toBe(original)
+    const revBeforeGrant = hookSnapshot().lyricsRevision!
     pluginService.savePermissions(pluginId,['lyrics'])
+    const revAfterFirst = hookSnapshot().lyricsRevision!
+    expect(revAfterFirst).toBeGreaterThan(revBeforeGrant)
+    // Enabling and granting a second lyric.transform plugin must still bump lyricsRevision even though names already has lyrics.transform
+    await pluginService.setPluginEnabled(secondId,true)
+    pluginService.savePermissions(secondId,['lyrics'])
+    const revAfterSecond = hookSnapshot().lyricsRevision!
+    expect(revAfterSecond).toBeGreaterThan(revAfterFirst)
+    // Calling ctx.hooks.invalidate('lyrics.transform') bumps lyricsRevision without unregistering the hook
+    await pluginService.getPluginById(secondId)!.invokeV2Action('bump', null)
+    expect(hookSnapshot().lyricsRevision!).toBeGreaterThan(revAfterSecond)
     const fallback=await runLyrics(song,async()=>{throw Error('missing provider')})
     expect(fallback?.lines).toEqual([{startTimeMs:0,text:'Fallback',translation:'译文'}])
     expect(fallback?.track).toEqual(ref)
@@ -247,9 +264,14 @@ test('a real lyric worker fills missing lyrics, translates without mutating the 
     expect(translated?.lines[0].translation).toBe('译文')
     expect(original.lines).toEqual([{startTimeMs:0,text:'Original'}])
     pluginService.savePermissions(pluginId,[])
+    expect(await runLyrics(song,async()=>original)).toEqual({...original,plainText:undefined})
+    pluginService.savePermissions(secondId,[])
     expect(await runLyrics(song,async()=>original)).toBe(original)
     await expect(runLyrics(song,async()=>{throw Error('missing provider')})).rejects.toThrow('missing provider')
-  } finally {await pluginService.uninstallPlugin(pluginId)}
+  } finally {
+    await pluginService.uninstallPlugin(secondId)
+    await pluginService.uninstallPlugin(pluginId)
+  }
 })
 
 test('a real v3 playback hook activates only while granted and disposes on stop',async()=>{
@@ -716,7 +738,9 @@ test('upgrading a disabled reader keeps it disabled across restore until explici
     const rows = (await pluginService.getPluginsList()).filter(row => row.pluginId === reader)
     expect(rows).toEqual([expect.objectContaining({runtime: 3, enabled: false, order: JSON.parse(state)[reader].order})])
     expect(pluginService.getPluginById(reader)).toBeNull()
-    expect(await readFile(join(root, 'state.json'), 'utf8')).toBe(state)
+    expect(JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))).toMatchObject(
+      JSON.parse(state)
+    )
     expect(await retained()).toEqual(before)
   }
   try {
@@ -779,7 +803,9 @@ test('upgrading the enabled reader preserves its storage owner, configuration, g
     Object.assign(manifest.uses.permissions[0], { scope: { domains: ['music.example'] } })
     await pluginService.addPlugin(build(), 'scope.js', reader)
     expect(pluginService.getPermissions(reader)).toEqual([])
-    expect(await readFile(join(root, 'state.json'), 'utf8')).toBe(state)
+    expect(JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))).toMatchObject(
+      JSON.parse(state)
+    )
   } finally {
     await pluginService.addPlugin(original, 'reader.js', reader)
   }

@@ -1,5 +1,9 @@
 import { rendererEntryArgument } from './windows/rendererEntry'
 import {
+  showOrRecreateMainWindow,
+  toggleMainWindowFromTray
+} from './windows/mainWindowLifecycle'
+import {
   app,
   shell,
   BrowserWindow,
@@ -39,7 +43,8 @@ import './events/directorySettings'
 import './events/pluginNotice'
 import initLyricIpc from './events/lyric'
 import { initPluginNotice } from './events/pluginNotice'
-import { bindPluginUIWindow } from './services/plugin/uiBridge'
+import { bindPluginUIWindow, setPluginUISuppressed } from './services/plugin/uiBridge'
+import { interceptsLyrics } from './services/plugin/operations/bus'
 import './events/localMusic'
 import fs from 'node:fs'
 import { initHotkeyService } from './services/hotkeys'
@@ -128,7 +133,12 @@ const queueOpenPlaylist = (filePath: string) => {
   if (!filePath) return
   if (!/\.(cmpl|cpl)$/i.test(filePath)) return
   if (!pendingPlaylistFiles.includes(filePath)) pendingPlaylistFiles.push(filePath)
-  if (mainWindow && !mainWindow.webContents.isLoadingMainFrame()) {
+  if (
+    mainWindow &&
+    !mainWindow.isDestroyed() &&
+    !mainWindow.webContents.isDestroyed() &&
+    !mainWindow.webContents.isLoadingMainFrame()
+  ) {
     // 已加载，立即分发并清空队列
     pendingPlaylistFiles.forEach((p) => mainWindow!.webContents.send('open-playlist-file', p))
     pendingPlaylistFiles = []
@@ -137,13 +147,15 @@ const queueOpenPlaylist = (filePath: string) => {
 function queueOpenPlugin(filePath: string) {
   if (!/\.js$/i.test(filePath) || !path.isAbsolute(filePath)) return
   enqueueDeepLink('plugin-file', path.resolve(filePath))
-  mainWindow?.webContents.send('deeplink:changed')
+  if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+    mainWindow.webContents.send('deeplink:changed')
+  }
 }
 function handleExternalArguments(argv: string[]) {
   for (const value of argv) {
     if (accountOAuthCallbacks.accept(value)) continue
     if (/^ceru(?:music)?:\/\//i.test(value)) {
-      if (mainWindow) deepLinkRouter.match(mainWindow, value)
+      if (mainWindow && !mainWindow.isDestroyed()) deepLinkRouter.match(mainWindow, value)
       else bufferEarlyDeepLink(value)
     } else if (/\.(cmpl|cpl)$/i.test(value)) queueOpenPlaylist(value)
     else if (/\.js$/i.test(value)) queueOpenPlugin(value)
@@ -192,12 +204,8 @@ if (!gotTheLock) {
 } else {
   // 当第二个实例尝试启动时，聚焦到第一个实例的窗口
   app.on('second-instance', (_event, argv) => {
-    // 如果有窗口存在，聚焦到该窗口
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      if (!mainWindow.isVisible()) mainWindow.show()
-      mainWindow.focus()
-    }
+    // 如果有窗口存在，聚焦到该窗口；若已销毁则安全重建
+    showOrRecreateMainWindow(mainWindow, () => createWindow())
     handleExternalArguments(argv.slice(process.defaultApp ? 2 : 1))
   })
 }
@@ -252,10 +260,7 @@ function updateTrayMenu(): void {
     {
       label: '显示主窗口',
       click: () => {
-        if (mainWindow) {
-          mainWindow.show()
-          mainWindow.focus()
-        }
+        showOrRecreateMainWindow(mainWindow, () => createWindow())
       }
     },
     { type: 'separator' },
@@ -314,13 +319,7 @@ function setupTray(): void {
       tray?.popUpContextMenu()
       return
     }
-    if (!mainWindow) return
-    if (mainWindow.isVisible()) {
-      mainWindow.hide()
-    } else {
-      mainWindow.show()
-      mainWindow.focus()
-    }
+    toggleMainWindowFromTray(mainWindow, () => createWindow())
   })
 
   // 防重复注册 IPC 监听（仅注册一次）
@@ -431,17 +430,23 @@ function setupDownloadManager() {
     const format = normalizeLyricFormat(task.tagWriteOptions?.lyricFormat)
     if (!format) throw new Error('不支持的歌词导出格式')
     // 与播放共用同一个歌曲 key（不含 connectionId），仅额外按导出格式区分
+    // 当存在歌词拦截/转换插件时跳过导出缓存，确保下载歌词实时跟随插件规则
+    const bypassExportCache = interceptsLyrics()
     const cacheKey =
       'lyric-export-v2:' + musicCacheService.songCacheKey(task.songInfo) + ':' + format
-    const cachedLyric = await musicCacheService.getCachedLyric(cacheKey)
-    if (cachedLyric) return cachedLyric
+    if (!bypassExportCache) {
+      const cachedLyric = await musicCacheService.getCachedLyric(cacheKey)
+      if (cachedLyric) return cachedLyric
+    }
     const result = await musicSdkService(source).getLyric({
       songInfo: task.songInfo,
       useFormat: format
     })
     if (result?.error) throw new Error(result.error)
     const lyric = typeof result === 'string' && result ? result : null
-    if (lyric) musicCacheService.cacheLyric(cacheKey, lyric).catch(console.error)
+    if (lyric && !bypassExportCache) {
+      musicCacheService.cacheLyric(cacheKey, lyric).catch(console.error)
+    }
 
     return lyric
   })
@@ -590,7 +595,12 @@ function createWindow(): void {
   // 低频轮询兜底：部分路径（外部 Win32 调用、系统快捷键等）可能不触发上述事件，
   // 400ms 轮询确保窗口状态变化一定会被广播（状态未变化时零开销）。
   const windowBackgroundPoll = setInterval(broadcastWindowBackgroundState, 400)
-  win.once('closed', () => clearInterval(windowBackgroundPoll))
+  win.once('closed', () => {
+    clearInterval(windowBackgroundPoll)
+    if (mainWindow === win) {
+      mainWindow = null
+    }
+  })
 
   // 注册生产环境调试快捷键 Ctrl+S+F11
   let isSPressed = false
@@ -697,13 +707,16 @@ function createWindow(): void {
   // 新挂载的组件主动读取状态，避免错过已经发生的全屏事件。
   ipcMain.removeAllListeners('window:request-fullscreen-state')
   ipcMain.on('window:request-fullscreen-state', (event) => {
-    event.reply('app-fullscreen-changed', mainWindow ? isAppFullScreen(mainWindow) : false)
+    event.reply(
+      'app-fullscreen-changed',
+      mainWindow && !mainWindow.isDestroyed() ? isAppFullScreen(mainWindow) : false
+    )
   })
 
   // IPC：全屏期间点击最大化按钮先恢复窗口模式
   ipcMain.removeAllListeners('app-maximize-internal')
   ipcMain.on('app-maximize-internal', () => {
-    if (!mainWindow) return
+    if (!mainWindow || mainWindow.isDestroyed()) return
     if (isAppFullScreen(mainWindow)) {
       setAppFullScreen(mainWindow, false)
       return
@@ -712,11 +725,13 @@ function createWindow(): void {
     else mainWindow.maximize()
   })
 
-  // 拦截 Logto 认证请求，使用系统浏览器打开
+  // 拦截外部网页导航请求（Logto 认证、分享链接、博客等），统一使用系统浏览器打开，避免主窗口被覆盖
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (url.includes('auth.shiqianjiang.cn')) {
+    const devRendererUrl = process.env['ELECTRON_RENDERER_URL']
+    if (devRendererUrl && url.startsWith(devRendererUrl)) return
+    if (url.startsWith('http://') || url.startsWith('https://')) {
       event.preventDefault()
-      shell.openExternal(url)
+      void shell.openExternal(url)
     }
   })
 
@@ -866,9 +881,10 @@ app.whenReady().then(async () => {
     optimizer.watchWindowShortcuts(window)
   })
 
-  // 拦截 Ctrl+W 和 Alt+F4，模拟点击关闭按钮行为（最小化到托盘或显示关闭对话框）
+  // 拦截主窗口 Ctrl+W 和 Alt+F4，模拟点击关闭按钮行为（最小化到托盘或显示关闭对话框）
   app.on('browser-window-created', (_, window) => {
     window.webContents.on('before-input-event', (event, input) => {
+      if (!isMainWindowWebContents(window.webContents)) return
       const isCtrlW = input.type === 'keyDown' && input.control && input.key.toLowerCase() === 'w'
       const isAltF4 = input.type === 'keyDown' && input.alt && input.key.toLowerCase() === 'f4'
       if (isCtrlW || isAltF4) {
@@ -956,7 +972,8 @@ app.whenReady().then(async () => {
     }
   })
 
-  // 应用退出前销毁所有插件 worker，避免 worker 阻塞主进程退出
+  // 应用退出前静默 UI 变更广播并销毁所有插件 worker，避免退出期间触发冗余渲染端 IPC 竞态
+  app.on('before-quit', () => setPluginUISuppressed(true))
   app.on('before-quit', createQuitGate(signal => pluginService.beforeQuit(signal), () => app.quit()))
   app.once('will-quit', () => {
     pluginService.disposeAll().catch(() => {})
@@ -991,13 +1008,7 @@ app.whenReady().then(async () => {
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    } else if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      if (!mainWindow.isVisible()) mainWindow.show()
-      mainWindow.focus()
-    }
+    showOrRecreateMainWindow(mainWindow, () => createWindow())
   })
 })
 
@@ -1012,7 +1023,7 @@ app.on('open-file', (event, filePath) => {
 app.on('open-url', (event, url) => {
   event.preventDefault()
   if (accountOAuthCallbacks.accept(url)) return
-  if (mainWindow) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
     deepLinkRouter.match(mainWindow, url)
   } else bufferEarlyDeepLink(url)
 })

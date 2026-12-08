@@ -10,6 +10,11 @@ import { useListenTogetherStore } from '@renderer/store/ListenTogether'
 import { useAudioOutputStore } from '@renderer/store/audioOutput'
 import { useDlnaStore } from '@renderer/store/dlna'
 import { projectOperationTrack } from '@renderer/plugin/operations'
+import {
+  checkFavoritesMembership,
+  normalizeFavoriteLookupRef,
+  resolveFavoritesPlaylistId
+} from '@renderer/services/trackFavorites'
 import type { SongList } from '@renderer/types/audio'
 
 const PUBLIC_SETTINGS = new Set<keyof SettingsState>([
@@ -60,20 +65,184 @@ export const toPluginDownloadTask = (task: any) => ({
 
 const sameRef = sameSong
 
-export async function prepareFavoriteSongs(refs: ResourceRef[], liked: boolean) {
-  let candidates: readonly SongList[]
-  if (liked) candidates = LocalUserDetailStore().list
-  else {
-    const id = unwrap(await desktopBridge.api.songList.getFavoritesId())
-    candidates = id ? unwrap(await songListAPI.getSongs(id)) : []
+export async function prepareFavoriteSongs(targets: unknown[], liked: boolean) {
+  const byKey = new Map<string, SongList>()
+  const byPublicPair = new Map<string, SongList>()
+  const registerCandidate = (song: SongList | null | undefined) => {
+    if (!song || song.songmid == null) return
+    try {
+      const k = songKey(song)
+      if (!byKey.has(k)) byKey.set(k, song)
+      const res = (song as any).pluginResource
+      if (!res?.connectionId) {
+        const src = String(res?.providerId ?? song.source ?? '').trim()
+        const sid = String(res?.id ?? song.songmid ?? '').trim()
+        if (src && sid) {
+          const pair = JSON.stringify([src, sid])
+          if (!byPublicPair.has(pair)) byPublicPair.set(pair, song)
+        }
+      }
+    } catch {}
   }
-  const byKey = new Map(candidates.map(song => [songKey(song), song]))
-  return [...new Set(refs.map(songKey))].flatMap(key => {
-    const song = byKey.get(key)
-    if (song) return [{ song, track: projectOperationTrack(song) }]
-    if (liked) throw Error('收藏歌曲不在当前队列中')
-    return []
-  })
+
+  for (const item of targets) {
+    if (
+      item &&
+      typeof item === 'object' &&
+      !Array.isArray(item) &&
+      'ref' in item &&
+      'metadata' in item
+    ) {
+      try {
+        registerCandidate(toAppTrack(item) as SongList)
+      } catch {}
+    }
+  }
+
+  if (liked) {
+    registerCandidate(useGlobalPlayStatusStore().player.songInfo as SongList | undefined)
+    for (const song of LocalUserDetailStore().list) registerCandidate(song)
+    for (const song of useGlobalPlayStatusStore().history) registerCandidate(song as SongList)
+  } else {
+    const id = await resolveFavoritesPlaylistId(false)
+    const favSongs: SongList[] = id ? unwrap(await songListAPI.getSongs(id)) : []
+    for (const song of favSongs) registerCandidate(song)
+  }
+
+  const normalizedRefs = targets.map((t) => normalizeFavoriteLookupRef(t))
+  let loadedLocalExtras = false
+  const ensureLocalAndPlaylistCandidates = async () => {
+    if (loadedLocalExtras || !liked) return
+    loadedLocalExtras = true
+    try {
+      const localSongs = await desktopBridge.api.localMusic.getList()
+      if (Array.isArray(localSongs)) {
+        for (const song of localSongs) registerCandidate(song as SongList)
+      }
+    } catch {}
+    try {
+      const allLists = await songListAPI.getAll()
+      if (allLists.success && Array.isArray(allLists.data)) {
+        for (const list of allLists.data) {
+          const songsRes = await songListAPI.getSongs(list.id)
+          if (songsRes.success && Array.isArray(songsRes.data)) {
+            for (const song of songsRes.data) registerCandidate(song as unknown as SongList)
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const seenKeys = new Set<string>()
+  const out: { song: SongList; track: ReturnType<typeof projectOperationTrack> }[] = []
+  for (const ref of normalizedRefs) {
+    const key = songKey(ref)
+    if (seenKeys.has(key)) continue
+    seenKeys.add(key)
+
+    const pair =
+      ref.scope === 'provider' && ref.connectionId === undefined
+        ? JSON.stringify([ref.providerId, ref.id])
+        : ''
+    let song = byKey.get(key) ?? (pair ? byPublicPair.get(pair) : undefined)
+    if (!song && liked) {
+      await ensureLocalAndPlaylistCandidates()
+      song = byKey.get(key) ?? (pair ? byPublicPair.get(pair) : undefined)
+    }
+    if (song) {
+      out.push({ song, track: projectOperationTrack(song) })
+    } else if (liked) {
+      throw Error('未找到待收藏歌曲的完整元数据，请传入完整歌曲对象(ContentEntity)或先检索/加载该曲目')
+    }
+  }
+  return out
+}
+
+export async function resolveToggleFavoriteTarget(target: unknown): Promise<{
+  track: ReturnType<typeof projectOperationTrack>
+  song: SongList
+  nextLiked: boolean
+}> {
+  let effectiveTarget = target
+  if (effectiveTarget == null) {
+    const currentSong = useGlobalPlayStatusStore().player.songInfo
+    if (!currentSong || currentSong.songmid == null) {
+      throw new Error('当前没有正在播放的歌曲')
+    }
+    effectiveTarget = currentSong
+  }
+  const { results } = await checkFavoritesMembership([effectiveTarget])
+  const currentLiked = Boolean(results[0])
+  const nextLiked = !currentLiked
+  if (
+    effectiveTarget &&
+    typeof effectiveTarget === 'object' &&
+    'songmid' in (effectiveTarget as Record<string, unknown>) &&
+    (effectiveTarget as any).songmid != null
+  ) {
+    const song = effectiveTarget as SongList
+    return { song, track: projectOperationTrack(song), nextLiked }
+  }
+  const prepared = await prepareFavoriteSongs([effectiveTarget], nextLiked)
+  if (!prepared.length) {
+    // Unliking a song that was concurrently removed: synthesize projection so operation stays idempotent
+    const fallback = await prepareFavoriteSongs([effectiveTarget], true).catch(() => [])
+    if (fallback.length) {
+      return { song: fallback[0].song, track: fallback[0].track, nextLiked }
+    }
+    throw new Error('未找到待切换收藏状态的歌曲元数据')
+  }
+  return { song: prepared[0].song, track: prepared[0].track, nextLiked }
+}
+
+function parseCursorOffset(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === '') return 0
+  const text = String(raw).trim()
+  if (!/^\d+$/.test(text)) throw new Error('分页游标无效')
+  const parsed = Number.parseInt(text, 10)
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error('分页游标无效')
+  return parsed
+}
+
+async function resolvePluginTrackSong(target: unknown): Promise<SongList | undefined> {
+  if (
+    target &&
+    typeof target === 'object' &&
+    !Array.isArray(target) &&
+    'ref' in target &&
+    'metadata' in target
+  ) {
+    return toAppTrack(target) as SongList
+  }
+  const ref = normalizeFavoriteLookupRef(target)
+  const current = useGlobalPlayStatusStore().player.songInfo as SongList | undefined
+  if (current?.songmid != null && sameRef(current, ref)) return current
+  const inQueue = LocalUserDetailStore().list.find((item) => sameRef(item, ref))
+  if (inQueue) return inQueue
+  const inHistory = (useGlobalPlayStatusStore().history as SongList[]).find(
+    (item) => item?.songmid != null && sameRef(item, ref)
+  )
+  if (inHistory) return inHistory
+  try {
+    const local = await desktopBridge.api.localMusic.getList()
+    if (Array.isArray(local)) {
+      const hit = local.find((item: any) => sameRef(item, ref))
+      if (hit) return hit as SongList
+    }
+  } catch {}
+  try {
+    const lists = await songListAPI.getAll()
+    if (lists.success && Array.isArray(lists.data)) {
+      for (const list of lists.data) {
+        const songsRes = await songListAPI.getSongs(list.id)
+        if (songsRes.success && Array.isArray(songsRes.data)) {
+          const hit = songsRes.data.find((item: any) => sameRef(item, ref))
+          if (hit) return hit as unknown as SongList
+        }
+      }
+    }
+  } catch {}
+  return undefined
 }
 
 function historyItems(): ContentEntity[] {
@@ -145,7 +314,7 @@ export function getPluginPublicSettings(): Record<string, unknown> {
 export async function handlePluginHostService(method: string, args: any[],from?:string): Promise<any> {
   if (method === 'services.history.list') {
     const items = historyItems()
-    const offset = Math.max(0, Number.parseInt(String(args[0] ?? '0'), 10) || 0)
+    const offset = parseCursorOffset(args[0])
     const page = items.slice(offset, offset + 50)
     return {
       items: page,
@@ -154,49 +323,96 @@ export async function handlePluginHostService(method: string, args: any[],from?:
     }
   }
   if (method.startsWith('services.favorites.')) {
-    const favoritesId = unwrap(await desktopBridge.api.songList.getFavoritesId())
-    if (!favoritesId) throw new Error('尚未创建我喜欢的音乐歌单')
-    const refs = args[0] as ResourceRef[]
-    if (method.endsWith('.contains'))
-      return Promise.all(
-        refs.map(async (ref) => !!unwrap(await songListAPI.hasSong(favoritesId, songKey(ref))))
+    const name = method.slice('services.favorites.'.length)
+    if (name === 'contains') {
+      const targets = (args[0] ?? []) as unknown[]
+      const { results } = await checkFavoritesMembership(targets)
+      return results
+    }
+    if (name === 'isLiked') {
+      const { results } = await checkFavoritesMembership([args[0]])
+      return Boolean(results[0])
+    }
+    if (name === 'getCurrent') {
+      const currentSong = useGlobalPlayStatusStore().player.songInfo
+      if (currentSong?.songmid != null) {
+        const { playlistId, results } = await checkFavoritesMembership([currentSong])
+        return {
+          track: toPluginTrack(currentSong),
+          liked: Boolean(results[0]),
+          playlistId
+        }
+      }
+      const playlistId = await resolveFavoritesPlaylistId(false)
+      return {
+        track: null,
+        liked: false,
+        playlistId
+      }
+    }
+    if (name === 'list') {
+      const playlistId = await resolveFavoritesPlaylistId(false)
+      if (!playlistId) {
+        return { items: [], totalEstimate: 0 }
+      }
+      const allSongs = unwrap(await songListAPI.getSongs(playlistId)) as any[]
+      const offset = parseCursorOffset(args[0])
+      const page = allSongs.slice(offset, offset + 100).map((song) => toPluginTrack(song))
+      return {
+        items: page,
+        totalEstimate: allSongs.length,
+        ...(offset + page.length < allSongs.length
+          ? { nextCursor: String(offset + page.length) }
+          : {})
+      }
+    }
+    // Legacy v2 write path (v3 add/remove goes through `HostServices.namedFavorites` + `track.like` hook bus)
+    const targets = (args[0] ?? []) as unknown[]
+    if (name === 'add') {
+      const prepared = await prepareFavoriteSongs(targets, true)
+      const favoritesId = await resolveFavoritesPlaylistId(true)
+      if (!favoritesId) throw new Error('尚未创建我喜欢的音乐歌单')
+      unwrap(
+        await songListAPI.addSongs(
+          favoritesId,
+          prepared.map((item) => item.song as any)
+        )
       )
-    if (method.endsWith('.add')) {
-      const queue = LocalUserDetailStore().list
-      const songs = refs.map((ref) => {
-        const song = queue.find((item) => sameRef(item, ref))
-        if (!song) throw new Error('收藏歌曲不在当前队列中')
-        return song
-      })
-      unwrap(await songListAPI.addSongs(favoritesId, songs))
       return null
     }
-    unwrap(await songListAPI.removeSongs(favoritesId, refs.map(songKey)))
+    const favoritesId = await resolveFavoritesPlaylistId(false)
+    if (!favoritesId) return null
+    const keys = targets.map((t) => songKey(normalizeFavoriteLookupRef(t)))
+    unwrap(await songListAPI.removeSongs(favoritesId, keys))
     return null
   }
   if (method.startsWith('services.downloads.')) {
     const name = method.slice('services.downloads.'.length)
     if (name === 'create') {
       const request = args[0] ?? {}
-      const queue = LocalUserDetailStore().list
-      const local = await desktopBridge.api.localMusic.getList()
-      const history = historyItems().map(toAppTrack)
-      const songs = (request.tracks as ResourceRef[]).map((ref) => {
-        const song = [...queue, ...local, ...history].find((item) => sameRef(item, ref))
-        if (!song) throw new Error(`无法解析下载歌曲: ${ref.id}`)
-        return song
-      })
+      const rawTracks = (request.tracks ?? []) as unknown[]
+      const songs: SongList[] = []
+      const refs: ResourceRef[] = []
+      for (const item of rawTracks) {
+        const song = await resolvePluginTrackSong(item)
+        const ref = normalizeFavoriteLookupRef(item)
+        if (!song) {
+          throw new Error(`无法解析下载歌曲: ${ref.id}（请传入完整歌曲对象 ContentEntity 或先检索该曲目）`)
+        }
+        songs.push(song)
+        refs.push(ref)
+      }
       const settings = useSettingsStore().settings
       const results = await desktopBridge.api.music.requestSdk('downloadBatchSongs', {
         source: songs[0]?.source,
         from,
         tasks: songs.map((song, index) => {
-          const ref = request.tracks[index] as ResourceRef
+          const ref = refs[index]
+          const firstQuality = song.types?.[0]
           const quality =
             request.quality ||
-            song.types?.[0]?.type ||
-            song.types?.[0] ||
-            song.pluginResource?.data?.quality ||
+            (typeof firstQuality === 'object' ? firstQuality?.type : firstQuality) ||
+            (song as any).pluginResource?.data?.quality ||
             '128k'
           return {
             pluginId: ref.pluginId,
@@ -204,7 +420,9 @@ export async function handlePluginHostService(method: string, args: any[],from?:
             quality,
             path: request.internalDirectoryPath,
             // Queue entries and nested metadata can be Vue proxies; IPC needs a data snapshot.
-            songInfo: JSON.parse(JSON.stringify({ ...song, template: settings.filenameTemplate || '%t - %s' })),
+            songInfo: JSON.parse(
+              JSON.stringify({ ...song, template: settings.filenameTemplate || '%t - %s' })
+            ),
             tagWriteOptions: JSON.parse(JSON.stringify(settings.tagWriteOptions ?? {})),
             lazy: false
           }
@@ -237,7 +455,7 @@ export async function handlePluginHostService(method: string, args: any[],from?:
     const name = method.slice('services.localMusic.'.length)
     if (name === 'list') {
       const songs = await desktopBridge.api.localMusic.getList()
-      const offset = Math.max(0, Number(args[0]) || 0)
+      const offset = parseCursorOffset(args[0])
       const items = songs.slice(offset, offset + 100).map((song: any) => toPluginTrack(song))
       return {
         items,
@@ -309,9 +527,13 @@ export async function handlePluginHostService(method: string, args: any[],from?:
       return null
     }
     if (method.endsWith('.requestTrack')) {
-      const ref = args[0] as ResourceRef
-      const song = LocalUserDetailStore().list.find((item) => sameRef(item, ref))
-      if (!song) throw new Error('点播歌曲不在当前队列中')
+      const song = await resolvePluginTrackSong(args[0])
+      if (!song) {
+        throw new Error('未找到点播歌曲元数据，请传入完整歌曲对象(ContentEntity)或先检索该曲目')
+      }
+      if (song.source === 'local' || (song as any).pluginResource?.providerId === 'local') {
+        throw new Error('一起听房间不支持点播本地音乐文件')
+      }
       room.requestSong({
         songmid: String(song.songmid),
         source: song.source,

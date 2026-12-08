@@ -8,6 +8,7 @@ import type { RegionChoice } from '@common/pluginSkin'
 import { usePlaySettingStore } from '@renderer/store'
 import { backgroundRenderers } from '@renderer/config/backgroundRenderers'
 import PluginSkinSettings from './PluginSkinSettings.vue'
+import PluginSlot from '../PluginSlot.vue'
 import SkinPreview from './SkinPreview.vue'
 import AutomixSettings from '../Settings/AutomixSettings.vue'
 
@@ -267,6 +268,9 @@ const settingSections = computed(() => [
         <span>{{ item.label }}</span>
         <t-switch :aria-label="item.label" :value="item.value" @update:value="item.update" />
       </div>
+      <div v-if="group.title === '歌词设置'" class="plugin-lyric-slots">
+        <PluginSlot name="player.actions" placement="personalization" />
+      </div>
     </template>
   </div>
   </Transition>
@@ -357,6 +361,21 @@ const settingSections = computed(() => [
 .health-list { margin-bottom: 14px; padding: 4px 10px; border-left: 2px solid #dfb676; background: rgb(223 182 118 / 8%); }
 .health-row { color: #efdab8; font-size: 12px; }
 .health-row button { flex: none; color: inherit; background: transparent; cursor: pointer; border: none; text-decoration: underline; }
+.plugin-lyric-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  &:empty { display: none; }
+  :deep(.plugin-slot:not(:has([data-surface-empty]))),
+  :deep(.plugin-slot:not(:has([data-surface-empty])) .plugin-surface),
+  :deep(.plugin-slot:not(:has([data-surface-empty])) .plugin-component-surface),
+  :deep(.plugin-slot:not(:has([data-surface-empty])) .component-root) {
+    width: 100%;
+    height: auto;
+    display: block;
+    overflow: visible;
+  }
+}
 
 .renderer-select {
   container-type: inline-size;

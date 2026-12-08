@@ -19,14 +19,28 @@
 
     <!-- 一起听 Toast —— 全屏播放器未展开时新聊天走这里(节流) -->
     <LtChatToast />
+
+    <!-- Apple × shadcn-vue 一体化应用更新与镜像测速弹窗 -->
+    <AppUpdateDialog />
+
+    <!-- AI 助手升级为「小酱」的新特性互动引导弹窗 -->
+    <XiaojiangUpgradeDialog />
   </Provider>
   <router-view v-else />
   <GlobalContextMenu v-if="!isAuxiliaryWindow" />
+  <AppSonner v-if="!isAuxiliaryWindow" />
 </template>
 
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import NotificationCenter from '@renderer/components/notifications/NotificationCenter.vue'
+import AppSonner from '@renderer/components/ui/sonner/Sonner.vue'
+import AppUpdateDialog from '@renderer/components/Update/AppUpdateDialog.vue'
+import XiaojiangUpgradeDialog from '@renderer/components/AI/XiaojiangUpgradeDialog.vue'
+import {
+  openXiaojiangUpgradeGuide,
+  shouldAutoShowXiaojiangUpgrade
+} from '@renderer/services/xiaojiangOnboarding'
 import { runWindowClose } from '@renderer/plugin/operations'
 import { installLinkEntries, openPublicLink } from '@renderer/plugin/systemOperations'
 import { closeConfiguredWindow } from '@renderer/plugin/windowClose'
@@ -47,6 +61,7 @@ import { showListenTogetherInvite } from '@renderer/services/listenTogetherInvit
 import { showExternalPluginInstall } from '@renderer/services/externalPluginInstall'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { addToPlaylistAndPlay } from '@renderer/utils/playlist/playlistManager'
+import { startPluginMarketUpdateWatcher } from '@renderer/services/pluginMarketUpdates'
 import type { QueuedDeepLink } from '@common/types/deepLink'
 
 const route = useRoute()
@@ -90,6 +105,15 @@ watch(
 
       musicStartupReady.value = true
       updateQueueReady()
+      if (shouldAutoShowXiaojiangUpgrade()) {
+        void appEntryQueue.enqueue('onboarding:xiaojiang-upgrade', async () => {
+          await new Promise((resolve) => setTimeout(resolve, 420))
+          if (shouldAutoShowXiaojiangUpgrade()) {
+            await openXiaojiangUpgradeGuide()
+          }
+        })
+      }
+      stopMarketUpdateWatcher = startPluginMarketUpdateWatcher(router)
       // 幂等：欢迎页已初始化时这里会直接返回，不会重复安装。
       const { initPlayback } = await import('@renderer/utils/audio/globaPlayList')
       await initPlayback()
@@ -248,6 +272,7 @@ function reportEnvironment() {
     .catch(error => console.warn('[app] environment report failed', error))
 }
 
+let stopMarketUpdateWatcher: (() => void) | undefined
 onMounted(async () => {
   if (isAuxiliaryWindow) return
   mounted = true
@@ -279,6 +304,8 @@ onBeforeUnmount(() => {
   if (isAuxiliaryWindow) return
   mounted = false
   cleanupLinkEntries?.()
+  stopMarketUpdateWatcher?.()
+  stopMarketUpdateWatcher = undefined
   window.removeEventListener('online', reportEnvironment)
   window.removeEventListener('offline', reportEnvironment)
   languageObserver?.disconnect()

@@ -86,16 +86,51 @@ await ctx.app.call('playlist.delete', {
 
 | 用户想做什么 | 首先查找的方法 | 实现与验收要点 |
 | --- | --- | --- |
-| 播放、暂停或拖动 | `player.getState`、`player.play`、`player.seek` | 播放位置使用毫秒。对同一测试歌曲分别验证授权和撤权。[跳到第十秒](./api) |
-| 修改队列 | `queue.get`、`append`、`replace`、`reorder` | 重排沿用读取时的 revision，过期时重新读取队列；整队替换之前让用户看清选择 |
-| 读取或修改收藏和曲库 | `favorites.contains`、`library.playlists.getTracks` 等 | 空列表、分页和删除都单测。用测试歌单核对目标与顺序，再验证撤销授权 |
+| 播放、暂停或拖动 | `player.getState`、`player.play`、`player.seek` | `play(track, call)` 支持传入 `undefined`（恢复播放）、`ResourceRef` 或 `ContentEntity`；播放位置使用毫秒。[跳到第十秒](./api) |
+| 修改队列 | `queue.get`、`append`、`replace`、`remove`、`reorder`、`clear` | 重排沿用读取时的 revision，过期时重新读取队列；清空队列使用 `queue.clear(call)`（自动参与 `queue.clear` Hook） |
+| 读取或修改收藏、历史与曲库 | `favorites.getCurrent/isLiked/contains/toggle/list`、`history.list`、`library.playlists.getTracks` | 本地曲目与在线曲目、未创建「我的喜欢」时的空状态、分页和删除都单测；用测试歌单核对目标与顺序，再验证撤销授权 |
 | 让用户选择文件 | `files.pick`、`files.pickDirectory`、`files.readText` | 通过宿主返回的句柄继续操作，选择后和取消时各测试一次 |
 | 创建下载任务 | `downloads.create`、`pause`、`cancel` | 使用授权曲目与测试目录，区分任务已入队、已完成及实际文件可读 |
 | 管理快捷键、后台任务 | `hotkeys.register`、`tasks.schedule`、`tasks.cancel` | 避免重复注册；测试停用、重新启用后一次按键或一次任务只执行一遍 |
 | 使用剪贴板、分享或房间 | `clipboard.writeText`、`sharing.create`、`rooms.join` | 操作和用户点击绑定；失败时恢复按钮，避免在后台循环重试 |
-| 读取设置、设备或其他可选能力 | `settings.get`、`devices.list`、`ai.generate` | 先查当前宿主可用性，再查方法权限。设备为空与服务不可用应有分别可辨认的提示 |
+| 读取设置、设备或调用宿主 AI 服务/UI | `settings.get`、`devices.list`、`ai.getStatus/generate/chat/generateJson/askDialog/openCopilot` | 先查当前宿主可用性，再查方法权限。AI 未配置时可调 `ctx.ai.openSettings(operation)` 引导至宿主统一设置（[双向 AI 集成](./ai-agent)） |
 
 查参数类型、必填位置和返回值时，用[方法索引](./methods)搜索上表的方法名。遇到授权错误时记录方法、权限键和状态即可；私密内容应一直保留在该次交互的业务链路内。
+
+## 查询当前歌曲与本地/在线歌曲的喜欢状态
+
+插件既可以读取**当前正在播放的歌曲是否已被喜欢**，也可以单首或批量查找**本地歌单歌曲、本地音乐文件或任意在线平台歌曲**是否已在「我的喜欢」歌单中。兼容旧版桌面时，先检查 `(await ctx.capabilities.get('favorites')).methods`。
+
+### 1. 获取当前播放歌曲是否被喜欢
+
+- **通过播放器状态读取（`player.read`）**：`const state = await ctx.player.getState(playerReadCall)` 返回的 `PlayerState` 包含 `state.liked: boolean`（无歌曲或未喜欢时为 `false`）。当用户在界面或通过插件切换当前歌曲的喜欢状态时，`ctx.events.on('player.changed', state => ...)` 会立即推送最新 `state.liked`；操作 Hook 中具备 `player.read` 权限的处理器也可直接读取 `op.state.player?.liked`。
+- **通过收藏服务读取（`library.read`）**：`const current = await ctx.favorites.getCurrent(libraryReadCall)` 返回 `{ track, liked, playlistId }`。当用户尚未创建「我的喜欢」歌单时，`liked` 为 `false`、`playlistId` 为 `null`，不会抛出异常。
+
+### 2. 查找本地或在线歌曲是否已被喜欢
+
+声明并获准 `library.read` 后，可使用 `ctx.favorites.isLiked`（单首）或 `ctx.favorites.contains`（批量，单次最多 500 首）：
+
+```ts
+const readCall = { permissionKey: 'library-read', operation }
+
+// 1) 直接传入歌单/本地音乐/搜索/队列返回的 ContentEntity
+const playlistTracks = await ctx.library.playlists.getTracks({
+  target: playlist.ref,
+  ...readCall,
+})
+const flags = await ctx.favorites.contains(playlistTracks.items, readCall)
+
+// 2) 传入 ResourceRef 或轻量 { source, id } / { providerId, id }（支持本地 'local' 与在线 'wy'/'tx'/'kg'/'kw'/'mg' 等）
+const localLiked = await ctx.favorites.isLiked({ source: 'local', id: localSongId }, readCall)
+const onlineLiked = await ctx.favorites.isLiked({ providerId: 'wy', id: '186016' }, readCall)
+```
+
+- **分页浏览、切换、增删与事件订阅**：
+  - `await ctx.favorites.list(cursor, readCall)` 分页读取「我的喜欢」内的曲目（`Page<ContentEntity>`，需 `library.read`）。
+  - `await ctx.favorites.toggle(target, writeCall)`（需 `library.write`）一键切换指定歌曲（传入 `undefined` 时切换**当前正在播放的歌曲**）的喜欢状态，经过 `track.like` Hook 管线后返回最新的 `liked: boolean`。
+  - `await ctx.favorites.add(tracks, writeCall)`（需 `library.write`，支持传入 `ResourceRef` 或带标题/歌手元数据的 `ContentEntity`）与 `await ctx.favorites.remove(tracks, writeCall)`（需 `library.write`）。
+  - `ctx.events.on('favorites.changed', ({ track, liked, playlistId }) => ...)`（需 `library.read`）实时监听收藏变更。
+- **跨插件隔离边界**：公开音源曲目与本地曲目可自由查询，但带有其他插件私有账号 `connectionId` 的私有资源引用会被 `CORE` 直接拦截。
 
 ## DLNA 投屏设备
 

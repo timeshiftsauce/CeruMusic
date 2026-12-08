@@ -18,7 +18,7 @@ import { desktopBridge } from '@renderer/services/desktopBridge'
  *  - 失败 → NotifyPlugin.warning,不静默
  */
 import { ref, computed, watch } from 'vue'
-import { NotifyPlugin } from 'tdesign-vue-next'
+import { NotifyPlugin } from '@renderer/plugin/notifications'
 import { useListenTogetherStore } from '@renderer/store/ListenTogether'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
 import type { ShareDetail } from '@renderer/api/share'

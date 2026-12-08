@@ -111,7 +111,7 @@ ctx.hooks.on('queue.add', async (op, next) => {
 | 改写输入或有条件取消 | `ctx.hooks.on(name, (op, next) => ...)`；检查该操作是否允许取消、可改哪些字段 |
 | 在可取消操作之前观察并阻止 | `ctx.events.on(name, event => ...)`；相应拦截权限 |
 | 观察最终是否取消或失败 | `ctx.events.on('player.play:done', ...)`；完成事件权限，例如 `player.read` |
-| 观测播放、路由或账号变化 | 订阅 `track.started`、`player.progress`、`route.changed`、`account.changed` 等实际事件，按对应权限声明 |
+| 观测播放、收藏、路由或账号变化 | 订阅 `track.started`、`player.changed`（含 `liked`）、`favorites.changed`、`player.progress`、`route.changed`、`account.changed` 等实际事件，按对应权限声明 |
 | 主动发起支持的宿主操作 | `ctx.app.operations.list()` 查可调用 schema，`ctx.app.call(name, input, call)` 使用该项主动调用权限 |
 
 `next()` 放行原输入，`next(newInput)` 把新输入交给下游。多数操作只能放行一次。解析钩子 `player.resolve` 是例外，第一次返回 `{ ok: false }` 后可用不同输入再试一次，只获取成功状态。直接提供结果请按操作的返回契约使用 `op.respondWith(...)`。拦截、观察和主动调用使用不同的权限。不要在处理器里重新发起同一个操作，也不要把本次私有引用持久化。

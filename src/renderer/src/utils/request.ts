@@ -16,13 +16,20 @@ const ERROR_MESSAGES = {
 // 全局实例缓存
 let logtoClientInstance: LogtoClient | null = null
 const axiosInstances: Map<string, AxiosInstance> = new Map()
+const inflightTokenRequests: Map<string, Promise<string>> = new Map()
+let lastLogoutNotifyAt = 0
 
-// 辅助函数：登出并通知
+// 辅助函数：登出并通知（防并发重复弹窗）
 async function logoutAndNotify() {
   const { useAuthStore } = await import('@renderer/store')
   const userStore = useAuthStore()
+  const wasAuthenticated = userStore.isAuthenticated
   userStore.outlogin()
-  MessagePlugin.warning(ERROR_MESSAGES.LOGIN_EXPIRED)
+  const now = Date.now()
+  if (wasAuthenticated && now - lastLogoutNotifyAt > 3000) {
+    lastLogoutNotifyAt = now
+    MessagePlugin.warning(ERROR_MESSAGES.LOGIN_EXPIRED)
+  }
 }
 
 export class Request {
@@ -53,50 +60,62 @@ export class Request {
     return instance
   }
 
-  // 私有方法：获取 Access Token
+  // 私有方法：获取 Access Token（带并发单飞锁，避免并行请求同时消费一次性 Refresh Token 导致误登出）
   private async getAccessToken(): Promise<string> {
     if (!logtoClientInstance) {
       throw new Error(ERROR_MESSAGES.NOT_INITIALIZED)
     }
 
-    try {
-      return await logtoClientInstance.getAccessToken(this.resource)
-    } catch (error: any) {
-      if (error instanceof LogtoClientError) {
-        // 只有在明确是未认证错误时才触发登出
-        if (error.code === 'not_authenticated') {
-          await logoutAndNotify()
-          throw new Error(ERROR_MESSAGES.LOGIN_EXPIRED)
-        }
-        // 其他 Logto 错误（如 user_cancelled, missing_scope 等）不应触发自动登出
-        console.warn('Logto client error:', error.code, error)
-      }
-      throw error
+    const resourceKey = this.resource || '__default__'
+    const existing = inflightTokenRequests.get(resourceKey)
+    if (existing) {
+      return existing
     }
+
+    const client = logtoClientInstance
+    let task: Promise<string> | undefined
+    task = (async () => {
+      try {
+        return await client.getAccessToken(this.resource)
+      } catch (error: any) {
+        if (error instanceof LogtoClientError) {
+          // 只有在明确是未认证错误时才触发登出
+          if (error.code === 'not_authenticated') {
+            await logoutAndNotify()
+            throw new Error(ERROR_MESSAGES.LOGIN_EXPIRED)
+          }
+          // 其他 Logto 错误（如 user_cancelled, missing_scope 等）不应触发自动登出
+          console.warn('Logto client error:', error.code, error)
+        }
+        throw error
+      } finally {
+        if (task && inflightTokenRequests.get(resourceKey) === task) {
+          inflightTokenRequests.delete(resourceKey)
+        }
+      }
+    })()
+
+    inflightTokenRequests.set(resourceKey, task)
+    return task
   }
 
   // 私有方法：处理响应错误
-  private async handleResponseError(error: any): Promise<never> {
+  private async handleResponseError(error: any, allowLogoutOn401 = true): Promise<never> {
     const status = error?.response?.status
-    const message = error.response?.data?.message || error.message || ERROR_MESSAGES.REQUEST_FAILED
+    const rawMsg = error?.response?.data?.message ?? error?.message ?? ERROR_MESSAGES.REQUEST_FAILED
+    const message = Array.isArray(rawMsg) ? rawMsg.join('; ') : String(rawMsg)
 
-    // Allow 304 to pass through if caught by axios (though axios usually treats 304 as success if body is empty, sometimes it might be configured otherwise)
-    // Actually, if we want to handle 304 manually in the caller, we should rethrow it or return it.
-    // But Request class is designed to return T.
-    // Let's just rethrow 304 so caller can catch it.
     if (status === 304) {
       throw error
     }
 
-    // 检查是否为认证相关错误
-    const isAuthError = status === 401 || /token|授权|登录|过期|unauth/i.test(String(message))
-
-    if (isAuthError) {
+    // 仅当 HTTP 状态码确认为 401 时才判定为登录态失效（避免 400/500 业务文案误命中关键词导致强制登出）
+    if (status === 401 && allowLogoutOn401) {
       await logoutAndNotify()
       throw new Error(ERROR_MESSAGES.LOGIN_EXPIRED)
     }
 
-    console.error('Request Error:', error)
+    console.error('Request Error:', status, message, error?.response?.data || error)
     throw Object.assign(new Error(message), { status })
   }
 
@@ -122,14 +141,12 @@ export class Request {
       }
     }
 
-    try {
-      // 2. 组装配置
+    const sendWithToken = async (bearerToken?: string) => {
       const finalConfig: AxiosRequestConfig = {
         ...config,
-
         headers: {
           ...config.headers,
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
+          ...(bearerToken ? { Authorization: `Bearer ${bearerToken}` } : {})
         }
       }
       /* dev 切换:从 config.json 的 baseUrl 列表里查 url 等于 this.resource 的条目,
@@ -152,12 +169,25 @@ export class Request {
         finalConfig.headers['Content-Type'] = 'application/json'
       }
 
-      // 3. 发送请求
       const response = await this.instance(finalConfig)
       return returnRaw ? response : response.data
+    }
+
+    try {
+      return await sendWithToken(token)
     } catch (error: any) {
-      // 4. 错误处理
-      return this.handleResponseError(error)
+      // 若首次收到 401 且当前处于登录态，先尝试重新获取一次最新 Access Token 重试，仍 401 再登出
+      if (error?.response?.status === 401 && authStore.isAuthenticated) {
+        try {
+          const refreshedToken = await this.getAccessToken()
+          if (refreshedToken && refreshedToken !== token) {
+            return await sendWithToken(refreshedToken)
+          }
+        } catch (refreshErr) {
+          if (authMode === 'required') throw refreshErr
+        }
+      }
+      return this.handleResponseError(error, authMode === 'required')
     }
   }
 

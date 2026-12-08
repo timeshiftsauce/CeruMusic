@@ -9,8 +9,8 @@ export default {
   redirectUri: 'cerumusic://oauth/callback',
   postLogoutRedirectUri: 'cerumusic://oauth/logout-callback',
   instance: null as LogtoClient | null,
-  /* qz 是另一个独立服务的 resource,暂时保留硬编码 —— 后续也可挪到 config.json */
-  resources: [CERU_API_RESOURCE, 'https://api.qz.shiqianjiang.cn/api']
+  /* 仅声明澜音主后端 resource；移除未使用的历史 qz resource，缩短授权 URL 并避免尾部参数截断导致 invalid_target */
+  resources: [CERU_API_RESOURCE]
 } as LogtoConfig & {
   instance: LogtoClient | null
   redirectUri: string

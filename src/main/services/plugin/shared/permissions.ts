@@ -5,6 +5,7 @@ import {
 } from '@shiqianjiang/ceru-plugin-sdk'
 import { getPluginPermissions, savePluginPermissions } from '../pluginConfig'
 import { callPluginUI } from '../uiBridge'
+import { getPluginAiStatus } from '../../agent/PluginAiService'
 
 type Permission = PermissionDeclaration
 export const canonical = (value: any): string =>
@@ -140,10 +141,36 @@ export class PluginPermissions {
           const revision = this.revision
           let allowed: boolean
           try {
+            const isAiRequest =
+              group === 'ai' || declarations.some((item) => item.name === 'ai.use')
+            let aiServiceSummary: string | undefined
+            if (isAiRequest) {
+              try {
+                const st = getPluginAiStatus()
+                const billingLabel =
+                  st.billingMode === 'free_local'
+                    ? '本地模型（免接口计费）'
+                    : st.billingMode === 'custom_endpoint'
+                      ? '自定义接口（按服务端规则计费）'
+                      : '云端 API（按 Token 消耗计费）'
+                aiServiceSummary = st.configured
+                  ? `当前宿主 AI：${st.providerLabel} · ${st.model}（${billingLabel}）`
+                  : `当前宿主 AI 状态：${st.reason || '尚未完成配置'}（配置启用后插件即可调用）`
+              } catch {}
+            }
             allowed = !!(await callPluginUI(this.owner(), 'ui.permissions.request', {
               pluginName: this.name(),
+              group: group ?? null,
               title: group ? PERMISSION_GROUPS[group].title : '使用插件功能',
-              description: declarations.map((item) => item.reason).join('；')
+              description: declarations.map((item) => item.reason).join('；'),
+              ...(isAiRequest
+                ? {
+                    aiBillingWarning: true,
+                    aiServiceSummary,
+                    warningNote:
+                      '允许后，该插件可直接调用你在澜音配置的 AI 模型服务，消耗你的 API Token 额度并可能产生调用费用。请仔细甄别插件来源与实际用途，仅向受信任的插件授予此权限；授权后随时可在「插件管理 → 权限管理」中关闭。'
+                  }
+                : {})
             }))
           } catch (error) {
             // A missing/not-yet-mounted UI is not a user denial. Allow the next

@@ -43,6 +43,36 @@
           </t-button>
         </div>
 
+        <div v-if="updatablePlugins.length > 0" class="market-update-banner" role="status">
+          <div class="update-banner-copy">
+            <t-icon name="arrow-up-circle" class="update-banner-icon" />
+            <div>
+              <strong>发现 {{ updatablePlugins.length }} 个社区插件有新版本可用</strong>
+              <span>
+                {{
+                  updatablePlugins
+                    .slice(0, 3)
+                    .map((item) => `${item.entry.name} v${item.entry.version}`)
+                    .join('、')
+                }}{{ updatablePlugins.length > 3 ? ' 等' : '' }}
+              </span>
+            </div>
+          </div>
+          <div class="update-banner-actions">
+            <t-button theme="default" variant="outline" size="small" @click="emit('open-market')">
+              查看市场
+            </t-button>
+            <t-button
+              theme="primary"
+              size="small"
+              :loading="batchUpdatingPlugins"
+              @click="handleBatchQuickUpdate"
+            >
+              一键更新全部
+            </t-button>
+          </div>
+        </div>
+
         <div class="plugin-import-dialog-anchor">
           <!-- 导入方式选择对话框 -->
           <t-dialog
@@ -130,12 +160,13 @@
         tabindex="0"
         @scroll="rememberListScroll"
       >
-        <div
-          v-for="plugin in filteredPlugins"
-          :key="plugin.pluginId"
-          class="plugin-item"
-          :class="{ selected: plugin.enabled }"
-        >
+        <TransitionGroup name="plugin-card-flip">
+          <div
+            v-for="plugin in filteredPlugins"
+            :key="plugin.pluginId"
+            class="plugin-item"
+            :class="{ selected: plugin.enabled }"
+          >
           <div
             class="plugin-mark"
             :class="{
@@ -182,11 +213,48 @@
                 "
                 >{{ plugin.formatBadge?.label || '澜音' }}</span
               >
-              <t-tag v-if="!plugin.guest" size="small" variant="outline" title="插件运行环境">
+              <t-tag
+                v-if="!plugin.guest"
+                size="small"
+                variant="outline"
+                :title="
+                  plugin.descriptor?.engines
+                    ? `运行环境 v${plugin.runtime} · 内核 API ${plugin.descriptor.engines.hostApi} · ${plugin.descriptor.engines.logicRuntime}`
+                    : '插件运行环境'
+                "
+              >
                 {{ plugin.runtime === 2 ? 'v2' : plugin.runtime === 3 ? 'v3' : '未知环境' }}
+              </t-tag>
+              <t-tag
+                v-if="!plugin.guest && plugin.descriptor?.engines?.ceruMusic"
+                size="small"
+                variant="light"
+                title="插件要求的澜音客户端版本范围"
+              >
+                澜音 {{ plugin.descriptor.engines.ceruMusic }}
               </t-tag>
               <t-tag v-if="pausedSlotPlugins.has(plugin.pluginId)" theme="warning" size="small" title="连续五次组件挂载超过 50 毫秒；独立页面仍可使用">槽位已暂停</t-tag>
               <span class="version">{{ plugin.pluginInfo.version }}</span>
+              <button
+                v-if="getPluginUpdateEntry(plugin)"
+                type="button"
+                class="plugin-update-pill"
+                :disabled="isPluginUpdating(plugin) || batchUpdatingPlugins"
+                :title="`点击一键更新至 v${getPluginUpdateEntry(plugin)!.version}（如涉及新增权限将先弹出确认）`"
+                @click="handleSingleQuickUpdate(plugin)"
+              >
+                可更新 v{{ getPluginUpdateEntry(plugin)!.version }}
+              </button>
+              <span
+                v-else-if="getIncompatiblePluginUpdate(plugin)"
+                class="plugin-update-pill incompatible"
+                :title="getIncompatiblePluginUpdate(plugin)!.compatibility.reasons.join('；')"
+              >
+                新版 v{{ getIncompatiblePluginUpdate(plugin)!.entry.version }} ·
+                {{
+                  getIncompatiblePluginUpdate(plugin)!.compatibility.shortReason || '环境不兼容'
+                }}
+              </span>
             </div>
             <p
               v-if="plugin.pluginInfo.description"
@@ -254,6 +322,16 @@
           </div>
           <div v-else class="plugin-actions">
             <t-button
+              v-if="getPluginUpdateEntry(plugin)"
+              theme="primary"
+              variant="outline"
+              :loading="isPluginUpdating(plugin)"
+              :disabled="Boolean(busyPluginId) || batchUpdatingPlugins"
+              @click="handleSingleQuickUpdate(plugin)"
+            >
+              <template #icon><t-icon name="arrow-up" /></template> 更新
+            </t-button>
+            <t-button
               class="plugin-use-button"
               :theme="plugin.enabled ? 'default' : 'primary'"
               :variant="plugin.enabled ? 'outline' : 'base'"
@@ -304,10 +382,15 @@
                 >
                 <t-dropdown-item
                   v-for="page in plugin.enabled
-                    ? plugin.descriptor?.pages.filter((page) => page.mount === 'settings' && isPluginPageVisible(page)) || []
+                    ? (plugin.descriptor?.pages.filter(
+                        (page) =>
+                          page.mount === 'settings' &&
+                          isPluginPageVisible(page) &&
+                          page.view !== getPluginConfiguration(plugin)?.view
+                      ) || [])
                     : []"
                   :key="page.id"
-                  @click="openPluginSettings(plugin.pluginId, page.view)"
+                  @click="openPluginConfigurationPage(plugin.pluginId, page)"
                   >{{ page.title }}</t-dropdown-item
                 >
                 <t-dropdown-item
@@ -327,7 +410,8 @@
               </t-dropdown-menu>
             </t-dropdown>
           </div>
-        </div>
+          </div>
+        </TransitionGroup>
       </div>
 
       <t-dialog v-model:visible="trustedVisible" header="⚠ 此插件需要完全信任" width="560px" attach="body" :footer="false" :close-on-overlay-click="false">
@@ -340,19 +424,26 @@
       <!-- 插件日志弹窗 -->
       <t-dialog
         v-model:visible="logDialogVisible"
-        top="10vh"
+        placement="center"
         :close-btn="false"
         :footer="false"
         attach="body"
-        width="80%"
-        :style="{ maxWidth: '900px', maxHeight: '80vh' }"
-        class="log-dialog"
+        :width="effectiveLogDialogWidth"
+        :dialog-style="effectiveLogDialogStyle"
+        :dialog-class-name="logDialogClassName"
       >
         <template #header>
-          <div class="log-dialog-header">
+          <div class="log-dialog-header" @dblclick="toggleLogMaximize">
             <div class="log-title">
               <i class="iconfont icon-terminal"></i>
-              {{ currentLogPluginName }} - 插件日志
+              <span class="log-title-name">{{ currentLogPluginName }} - 插件日志</span>
+              <span class="log-count-pill">
+                {{
+                  logCategoryFilter !== 'all' || logSearchQuery.trim()
+                    ? `${filteredLogs.length} / ${parsedLogs.length} 条`
+                    : `${parsedLogs.length} 条`
+                }}
+              </span>
             </div>
             <div class="log-actions">
               <t-button
@@ -368,6 +459,16 @@
               <t-button
                 size="small"
                 variant="outline"
+                theme="default"
+                ghost
+                :disabled="logsLoading || filteredLogs.length === 0"
+                @click.stop="copyLogs"
+              >
+                复制
+              </t-button>
+              <t-button
+                size="small"
+                variant="outline"
                 theme="primary"
                 ghost
                 :disabled="logsLoading || logs.length === 0"
@@ -377,64 +478,270 @@
               </t-button>
             </div>
             <div class="mac-controls">
-              <div class="mac-button close" @click="logDialogVisible = false"></div>
-              <div class="mac-button minimize"></div>
-              <div class="mac-button maximize"></div>
+              <div
+                class="mac-button close"
+                title="关闭"
+                @click="logDialogVisible = false"
+              ></div>
+              <div
+                class="mac-button minimize"
+                title="折叠运行状态"
+                @click="diagnosticsExpanded = false"
+              ></div>
+              <div
+                class="mac-button maximize"
+                :title="logDialogMaximized ? '还原窗口大小' : '最大化日志窗口'"
+                @click="toggleLogMaximize"
+              ></div>
             </div>
           </div>
         </template>
+
         <template #body>
-          <details v-if="diagnostics" class="runtime-diagnostics">
-            <summary>运行状态 · {{ diagnostics.guests.length }} 个子插件 · 最近 {{ diagnostics.calls.length }} 次调用</summary>
-            <div v-for="guest in diagnostics.guests" :key="guest.id">{{ guest.name }} · {{ guest.state }} {{ guest.error }}</div>
-            <div v-for="(call, index) in diagnostics.calls" :key="index">{{ formatTime(new Date(call.time)) }} · {{ call.method }} {{ call.origin }}</div>
-            <p v-if="!diagnostics.calls.length">本次运行暂无调用记录</p>
-          </details>
+          <div
+            v-if="diagnostics"
+            class="runtime-diagnostics"
+            :class="{ 'is-open': diagnosticsExpanded }"
+          >
+            <button
+              type="button"
+              class="diag-summary"
+              :aria-expanded="diagnosticsExpanded"
+              @click="diagnosticsExpanded = !diagnosticsExpanded"
+            >
+              <span class="diag-caret" aria-hidden="true">▸</span>
+              <span class="diag-label">运行状态</span>
+              <span class="diag-pill">{{ diagnostics.guests.length }} 个子插件</span>
+              <span class="diag-pill">最近 {{ diagnostics.calls.length }} 次调用</span>
+            </button>
+            <div class="diag-collapse" :aria-hidden="!diagnosticsExpanded">
+              <div class="diag-collapse-inner">
+                <div class="diag-body">
+                  <div v-for="guest in diagnostics.guests" :key="guest.id" class="diag-row">
+                    <span class="diag-tag">{{ guest.state }}</span>
+                    <span>{{ guest.name }}</span>
+                    <span v-if="guest.error" class="diag-err">{{ guest.error }}</span>
+                  </div>
+                  <div v-for="(call, index) in diagnostics.calls" :key="index" class="diag-row">
+                    <span class="diag-time">{{ formatTime(new Date(call.time)) }}</span>
+                    <span class="diag-method">{{ call.method }}</span>
+                    <span v-if="call.origin" class="diag-origin">{{ call.origin }}</span>
+                  </div>
+                  <p v-if="!diagnostics.calls.length && !diagnostics.guests.length" class="diag-empty">
+                    本次运行暂无调用记录
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="console-container">
             <div class="console-header">
               <div class="console-info">
                 <span class="console-prompt">$</span>
                 <span class="console-path">~/plugins/{{ currentLogPluginName }}</span>
-                <span class="console-time">{{ formatTime(new Date()) }}</span>
               </div>
-            </div>
-            <div ref="logContentRef" class="console-content" :class="{ loading: logsLoading }">
-              <div v-if="logsLoading" class="console-loading">
-                <div class="loading-spinner"></div>
-                <span>正在加载日志...</span>
-              </div>
-              <div v-else-if="logsError" class="console-error">
-                <span class="error-icon">❌</span>
-                <span>加载日志失败: {{ logsError }}</span>
-              </div>
-              <div v-else-if="logs.length === 0" class="console-empty">
-                <span class="empty-icon">📝</span>
-                <span>暂无日志记录</span>
-              </div>
-              <div v-else class="log-entries">
-                <div
-                  v-for="entry in visibleLogs"
-                  :key="entry.key"
-                  class="log-entry"
-                  :class="[
-                    logLevelClass(entry.level),
-                    {
-                      'log-entry-group': entry.isGroup,
-                      'log-entry-collapsed': entry.isGroup && collapsedGroups.has(entry.key)
-                    }
-                  ]"
-                  :style="{ paddingLeft: entry.depth * 16 + 'px' }"
-                  @click="entry.isGroup && toggleGroup(entry.key)"
-                >
-                  <span class="log-timestamp">{{ formatLogTime(entry.t) }}</span>
-                  <span v-if="entry.isGroup" class="log-group-caret">
-                    {{ collapsedGroups.has(entry.key) ? '▶' : '▼' }}
-                  </span>
-                  <span class="log-content">{{ entry.message }}</span>
+
+              <div class="console-controls">
+                <div class="plog-filter-tabs" role="tablist" aria-label="日志分类筛选">
+                  <button
+                    v-for="tab in logFilterTabs"
+                    :key="tab.key"
+                    type="button"
+                    class="plog-filter-tab"
+                    :class="{
+                      'is-active': logCategoryFilter === tab.key,
+                      'has-alert': tab.key === 'error' && tab.count > 0
+                    }"
+                    @click="logCategoryFilter = tab.key"
+                  >
+                    <span>{{ tab.label }}</span>
+                    <span v-if="tab.count > 0" class="plog-tab-count">{{ tab.count }}</span>
+                  </button>
+                </div>
+
+                <div class="plog-search-box" :class="{ 'has-value': Boolean(logSearchQuery) }">
+                  <svg class="plog-search-icon" viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                  <input
+                    v-model="logSearchQuery"
+                    type="text"
+                    class="plog-search-input"
+                    placeholder="搜索方法、URL 或 #ID..."
+                  />
+                  <button
+                    v-if="logSearchQuery"
+                    type="button"
+                    class="plog-search-clear"
+                    title="清空搜索"
+                    @click="logSearchQuery = ''"
+                  >
+                    ×
+                  </button>
                 </div>
               </div>
             </div>
+
+            <div class="plog-viewport-wrap">
+              <div
+                ref="logContentRef"
+                class="plog-viewport"
+                :class="{
+                  'is-centered': logsLoading || Boolean(logsError) || filteredLogs.length === 0
+                }"
+                @scroll="handleLogScroll"
+              >
+                <div v-if="logsLoading" class="plog-state">
+                  <div class="plog-spinner"></div>
+                  <span>正在加载日志...</span>
+                </div>
+                <div v-else-if="logsError" class="plog-error-banner">
+                  <span class="plog-error-badge">ERROR</span>
+                  <span>加载日志失败：{{ logsError }}</span>
+                </div>
+                <div v-else-if="logs.length === 0" class="plog-state">
+                  <span class="empty-icon">📝</span>
+                  <span>暂无日志记录</span>
+                </div>
+                <div v-else-if="filteredLogs.length === 0" class="plog-state">
+                  <span>未找到匹配的日志条目</span>
+                  <button type="button" class="plog-reset-filter-btn" @click="resetLogFilters">
+                    清除筛选条件
+                  </button>
+                </div>
+                <div v-else class="plog-rows">
+                  <div
+                    v-for="entry in filteredLogs"
+                    :key="entry.key"
+                    class="plog-row"
+                    :class="[
+                      logLevelClass(entry.level),
+                      `is-cat-${entry.decorated.category}`,
+                      {
+                        'is-group': entry.isGroup,
+                        'is-collapsed': entry.isGroup && collapsedGroups.has(entry.key),
+                        'is-req-focused': Boolean(
+                          activeRequestFilter && entry.decorated.reqId === activeRequestFilter
+                        )
+                      }
+                    ]"
+                    :style="{ paddingLeft: 10 + entry.depth * 16 + 'px' }"
+                    @click="entry.isGroup && toggleGroup(entry.key)"
+                  >
+                    <span class="plog-ts">{{ formatLogTime(entry.t) }}</span>
+
+                    <span class="plog-cat-badge" :class="`tone-${entry.decorated.badgeTone}`">
+                      {{ entry.decorated.badge }}
+                    </span>
+
+                    <span v-if="entry.isGroup" class="plog-group-caret">
+                      {{ collapsedGroups.has(entry.key) ? '▸' : '▾' }}
+                    </span>
+
+                    <button
+                      v-if="entry.decorated.reqId"
+                      type="button"
+                      class="plog-req-chip"
+                      :class="{ 'is-active': logSearchQuery.trim() === entry.decorated.reqId }"
+                      :title="`请求 / 实例 ID: ${entry.decorated.reqId}（点击筛选追踪）`"
+                      @click.stop="toggleRequestIdFilter(entry.decorated.reqId)"
+                    >
+                      {{ entry.decorated.shortReqId }}
+                    </button>
+
+                    <div class="plog-main">
+                      <span v-if="entry.decorated.httpMethod" class="plog-http-verb">
+                        {{ entry.decorated.httpMethod }}
+                      </span>
+
+                      <template v-if="entry.decorated.urlHost">
+                        <span class="plog-url-host" :title="entry.message">{{ entry.decorated.urlHost }}</span><span class="plog-url-path" :title="entry.message">{{ entry.decorated.urlPath }}</span>
+                      </template>
+                      <span v-else class="plog-primary-text">{{ entry.decorated.primary }}</span>
+
+                      <span v-if="entry.decorated.secondary" class="plog-secondary-text">
+                        {{ entry.decorated.secondary }}
+                      </span>
+
+                      <span
+                        v-for="(chip, cIdx) in entry.decorated.metaChips"
+                        :key="cIdx"
+                        class="plog-meta-chip"
+                      >
+                        {{ chip }}
+                      </span>
+                    </div>
+
+                    <div
+                      v-if="entry.decorated.statusText || entry.decorated.elapsedMs !== null"
+                      class="plog-right-meta"
+                    >
+                      <span
+                        v-if="entry.decorated.statusText"
+                        class="plog-status-pill"
+                        :class="`tone-${entry.decorated.statusTone}`"
+                      >
+                        {{ entry.decorated.statusText }}
+                      </span>
+                      <span
+                        v-if="entry.decorated.elapsedMs !== null"
+                        class="plog-duration-pill"
+                        :class="{
+                          'is-slow':
+                            entry.decorated.elapsedMs >= 800 && entry.decorated.elapsedMs < 2500,
+                          'is-very-slow': entry.decorated.elapsedMs >= 2500
+                        }"
+                      >
+                        {{ entry.decorated.elapsedMs }} ms
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <button
+                v-if="showScrollToBottom && filteredLogs.length > 0"
+                type="button"
+                class="plog-scroll-bottom-btn"
+                @click="scrollToLogBottom"
+              >
+                <span>最新日志</span>
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="12" y1="5" x2="12" y2="19" />
+                  <polyline points="19 12 12 19 5 12" />
+                </svg>
+              </button>
+            </div>
           </div>
+
+          <!-- 自由拖拽缩放边缘与角落手柄 -->
+          <template v-if="!logDialogMaximized">
+            <div
+              class="plog-resize-handle is-right"
+              @pointerdown="startLogDialogResize($event, 'e')"
+            ></div>
+            <div
+              class="plog-resize-handle is-left"
+              @pointerdown="startLogDialogResize($event, 'w')"
+            ></div>
+            <div
+              class="plog-resize-handle is-bottom"
+              @pointerdown="startLogDialogResize($event, 's')"
+            ></div>
+            <div
+              class="plog-resize-handle is-sw"
+              @pointerdown="startLogDialogResize($event, 'sw')"
+            ></div>
+            <div
+              class="plog-resize-handle is-se"
+              title="拖拽调整窗口大小"
+              @pointerdown="startLogDialogResize($event, 'se')"
+            >
+              <span class="plog-resize-grip" aria-hidden="true"></span>
+            </div>
+          </template>
         </template>
       </t-dialog>
 
@@ -531,6 +838,13 @@
               <div class="permission-copy">
                 <span class="permission-title">{{ group.title }}</span>
                 <p class="permission-reason">{{ group.description }}</p>
+                <p
+                  v-if="group.id === 'ai'"
+                  class="permission-reason"
+                  style="margin-top: 6px; padding: 6px 10px; border-radius: 8px; background: rgba(255, 149, 0, 0.11); border: 1px solid rgba(255, 149, 0, 0.28); color: #c96a00; font-size: 12px; line-height: 1.55;"
+                >
+                  费用提示：开启后该插件可调用你在澜音配置的 AI 服务，可能消耗 Token 额度并产生接口调用费用，请仔细甄别插件来源与用途。
+                </p>
               </div>
               <t-switch
                 :aria-label="group.title"
@@ -570,9 +884,21 @@ import { PERMISSION_GROUPS, permissionGroup } from '@shiqianjiang/ceru-plugin-sd
 import { pluginContributions, isPluginPageVisible } from '@renderer/services/pluginState'
 import { refreshPluginContributions } from '@renderer/services/pluginState'
 import type { GuestInfo } from '@shiqianjiang/ceru-plugin-sdk'
-import { MessagePlugin, DialogPlugin } from 'tdesign-vue-next'
+import { DialogPlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import ImportPlaylist from '@renderer/components/ServicePlugin/ImportPlaylist.vue'
+import {
+  batchUpdatingPlugins,
+  incompatibleUpdatesById,
+  quickUpdateAllPlugins,
+  quickUpdatePlugin,
+  syncInstalledMarketInventory,
+  syncMarketCatalog,
+  updatableById,
+  updatablePlugins,
+  updatingPluginIds
+} from '@renderer/services/pluginMarketUpdates'
 
 interface PluginSource {
   name: string
@@ -792,18 +1118,159 @@ const importMethod = ref<'local' | 'online'>('local')
 const onlineUrl = ref('')
 
 // 日志相关状态
+const LOG_DIALOG_SIZE_KEY = 'ceru:plugin-log-dialog-size'
+function loadSavedLogDialogSize(): { width: number; height: number } | null {
+  try {
+    const raw = localStorage.getItem(LOG_DIALOG_SIZE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (
+      parsed &&
+      typeof parsed.width === 'number' &&
+      typeof parsed.height === 'number' &&
+      parsed.width >= 680 &&
+      parsed.height >= 440
+    ) {
+      return parsed
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
 const logDialogVisible = ref(false)
+const logDialogMaximized = ref(false)
+const logDialogResizing = ref(false)
+const customLogDialogSize = ref<{ width: number; height: number } | null>(loadSavedLogDialogSize())
+
+const effectiveLogDialogWidth = computed(() => {
+  if (logDialogMaximized.value) return 'calc(100vw - 32px)'
+  if (customLogDialogSize.value) {
+    return `min(${Math.round(customLogDialogSize.value.width)}px, calc(100vw - 32px))`
+  }
+  return 'min(1360px, 86vw, calc(100vw - 56px))'
+})
+
+const effectiveLogDialogStyle = computed(() => {
+  if (logDialogMaximized.value) {
+    return {
+      height: 'calc(100dvh - 32px)',
+      maxHeight: 'calc(100dvh - 32px)'
+    }
+  }
+  if (customLogDialogSize.value) {
+    return {
+      height: `min(${Math.round(customLogDialogSize.value.height)}px, calc(100dvh - 32px))`,
+      maxHeight: 'calc(100dvh - 32px)'
+    }
+  }
+  return {
+    height: 'min(85vh, 960px)',
+    maxHeight: 'calc(100dvh - 52px)'
+  }
+})
+
+const logDialogClassName = computed(() =>
+  [
+    'ceru-plugin-log-dialog',
+    logDialogMaximized.value ? 'is-maximized' : '',
+    logDialogResizing.value ? 'is-resizing' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+)
+
+function toggleLogMaximize() {
+  logDialogMaximized.value = !logDialogMaximized.value
+}
+
+function startLogDialogResize(e: PointerEvent, dir: 'e' | 'w' | 's' | 'se' | 'sw') {
+  if (e.button !== 0 || logDialogMaximized.value) return
+  const dialogEl = (e.currentTarget as HTMLElement | null)?.closest('.t-dialog') as HTMLElement | null
+  if (!dialogEl) return
+
+  e.preventDefault()
+  e.stopPropagation()
+
+  const rect = dialogEl.getBoundingClientRect()
+  const startX = e.clientX
+  const startY = e.clientY
+  const startW = rect.width
+  const startH = rect.height
+  logDialogResizing.value = true
+
+  const onMove = (ev: PointerEvent) => {
+    const dx = ev.clientX - startX
+    const dy = ev.clientY - startY
+    const maxW = Math.max(680, window.innerWidth - 32)
+    const maxH = Math.max(440, window.innerHeight - 32)
+    let nextW = startW
+    let nextH = startH
+    // 居中布局下左右对称缩放（×2 保证鼠标紧贴拖拽边缘）
+    if (dir === 'e' || dir === 'se') {
+      nextW = Math.min(maxW, Math.max(680, startW + dx * 2))
+    } else if (dir === 'w' || dir === 'sw') {
+      nextW = Math.min(maxW, Math.max(680, startW - dx * 2))
+    }
+    if (dir === 's' || dir === 'se' || dir === 'sw') {
+      nextH = Math.min(maxH, Math.max(440, startH + dy * 2))
+    }
+    customLogDialogSize.value = { width: Math.round(nextW), height: Math.round(nextH) }
+  }
+
+  const onUp = () => {
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    logDialogResizing.value = false
+    if (customLogDialogSize.value) {
+      try {
+        localStorage.setItem(LOG_DIALOG_SIZE_KEY, JSON.stringify(customLogDialogSize.value))
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
 const currentLogPluginId = ref('')
 const diagnostics = ref<{ guests: GuestInfo[]; calls: { time: number; method: string; origin?: string }[] }>()
+const diagnosticsExpanded = ref(false)
 const currentLogPluginName = ref('')
 /** 原始日志行（NDJSON 字符串或旧版纯文本）。 */
 const logs = ref<string[]>([])
 const logsLoading = ref(false)
 const logsError = ref<string | null>(null)
 const logContentRef = ref<HTMLElement | null>(null)
+type LogCategoryFilter = 'all' | 'call' | 'http' | 'rpc' | 'error'
+const logCategoryFilter = ref<LogCategoryFilter>('all')
+const logSearchQuery = ref('')
+const showScrollToBottom = ref(false)
 
 /** 后端写入的日志级别。 */
 type PluginLogLevel = 'log' | 'info' | 'warn' | 'error' | 'debug' | 'group' | 'groupEnd'
+
+interface DecoratedLogTokens {
+  category: 'call' | 'http' | 'rpc' | 'plugin' | 'error' | 'general'
+  badge: string
+  badgeTone: 'teal' | 'blue' | 'slate' | 'indigo' | 'amber' | 'red' | 'neutral'
+  reqId: string
+  shortReqId: string
+  httpMethod: string
+  urlHost: string
+  urlPath: string
+  primary: string
+  secondary: string
+  metaChips: string[]
+  statusText: string
+  statusTone: 'ok' | 'pending' | 'warn' | 'err' | 'neutral'
+  elapsedMs: number | null
+  isAnomaly: boolean
+}
 
 /** 解析后的日志条目（前端渲染单元）。 */
 interface ParsedLogEntry {
@@ -821,6 +1288,8 @@ interface ParsedLogEntry {
   groupEndIndex?: number
   /** 渲染稳定 key — 索引足以保证局部刷新。 */
   key: number
+  /** 结构化展示分词信息 */
+  decorated: DecoratedLogTokens
 }
 
 /** 已折叠的 group 头索引集合。 */
@@ -874,22 +1343,82 @@ const importPluginName = ref('')
 
 // 获取store实例
 const localUserStore = LocalUserDetailStore()
+const emit = defineEmits<{
+  (e: 'open-extension', key: string): void
+  (e: 'open-market'): void
+}>()
+
+function pluginManifestId(plugin: Plugin): string | undefined {
+  if (plugin.guest) return undefined
+  return plugin.descriptor?.id || (plugin.pluginInfo as any)?.id
+}
+
+function getPluginUpdateEntry(plugin: Plugin) {
+  const id = pluginManifestId(plugin)
+  return id ? updatableById.value[id] : undefined
+}
+
+function getIncompatiblePluginUpdate(plugin: Plugin) {
+  const id = pluginManifestId(plugin)
+  return id ? incompatibleUpdatesById.value[id] : undefined
+}
+
+function isPluginUpdating(plugin: Plugin): boolean {
+  const id = pluginManifestId(plugin)
+  return Boolean(id && updatingPluginIds.value.has(id))
+}
+
+async function handleSingleQuickUpdate(plugin: Plugin) {
+  const entry = getPluginUpdateEntry(plugin)
+  if (!entry) return
+  const outcome = await quickUpdatePlugin(entry)
+  if (outcome === 'updated') {
+    await getPlugins()
+  }
+}
+
+async function handleBatchQuickUpdate() {
+  await quickUpdateAllPlugins()
+  await getPlugins()
+}
 const openPluginSettings = (pluginId: string, view: string) =>
   desktopBridge.api.plugins.openSurface(pluginId, view)
 
-function getPluginConfiguration(plugin: Plugin): { title: string; view: string } | undefined {
+function openPluginConfigurationPage(pluginId: string, page: { id: string; view: string }) {
+  const descriptor = plugins.value.find((item) => item.pluginId === pluginId)?.descriptor
+  const view = descriptor?.views?.find((item: any) => item.id === page.view)
+  if (view?.presentation?.kind === 'drawer' || view?.presentation?.kind === 'modal') {
+    return openPluginSettings(pluginId, page.view)
+  }
+  emit('open-extension', JSON.stringify([pluginId, page.id]))
+  return undefined
+}
+
+function getPluginConfiguration(
+  plugin: Plugin
+): { title: string; view: string; pageId?: string } | undefined {
   const descriptor = plugin.descriptor
-  const configuration =
-    descriptor?.pages.find((page) => page.mount === 'settings' && isPluginPageVisible(page)) ??
-    descriptor?.actions?.find((command: any) =>
-      descriptor.views?.some((surface: any) => surface.id === command.view)
-    )
-  return configuration?.view ? { title: configuration.title, view: configuration.view } : undefined
+  const settingsPage = descriptor?.pages.find(
+    (page) => page.mount === 'settings' && isPluginPageVisible(page)
+  )
+  if (settingsPage?.view) {
+    return { title: settingsPage.title, view: settingsPage.view, pageId: settingsPage.id }
+  }
+  const command = descriptor?.actions?.find((item: any) =>
+    descriptor.views?.some((surface: any) => surface.id === item.view)
+  )
+  return command?.view ? { title: command.title, view: command.view } : undefined
 }
 function openPluginConfiguration(plugin: Plugin) {
   const configuration = getPluginConfiguration(plugin)
-  if (configuration) return openPluginSettings(plugin.pluginId, configuration.view)
-  return undefined
+  if (!configuration) return undefined
+  if (configuration.pageId) {
+    return openPluginConfigurationPage(plugin.pluginId, {
+      id: configuration.pageId,
+      view: configuration.view
+    })
+  }
+  return openPluginSettings(plugin.pluginId, configuration.view)
 }
 
 // 检查插件是否被选中
@@ -1267,6 +1796,10 @@ async function viewPluginLogs(pluginId: string, pluginName: string) {
   try {
     currentLogPluginId.value = pluginId
     currentLogPluginName.value = pluginName
+    logCategoryFilter.value = 'all'
+    logSearchQuery.value = ''
+    diagnosticsExpanded.value = false
+    showScrollToBottom.value = false
     logDialogVisible.value = true
     await loadPluginLogs()
   } catch (err: any) {
@@ -1324,6 +1857,64 @@ async function refreshLogs() {
   }
 }
 
+function formatEntriesForExport(entries: ParsedLogEntry[]): string[] {
+  return entries.map((entry) => {
+    const ts = entry.t
+      ? new Date(entry.t).toISOString().replace('T', ' ').replace('Z', '')
+      : '----------  --:--:--.---'
+    const lvl = entry.level.toUpperCase().padEnd(8, ' ')
+    const indent = '  '.repeat(entry.depth)
+    const prefix = entry.isGroup ? '▼ ' : ''
+    return `[${ts}] [${lvl}] ${indent}${prefix}${entry.message}`
+  })
+}
+
+async function copyLogs() {
+  try {
+    const source = filteredLogs.value
+    if (source.length === 0) {
+      MessagePlugin.warning('当前没有可复制的日志')
+      return
+    }
+    const text = formatEntriesForExport(source).join('\n')
+    await navigator.clipboard.writeText(text)
+    MessagePlugin.success(`已复制 ${source.length} 条日志到剪贴板`)
+  } catch (err: any) {
+    console.error('复制日志失败:', err)
+    MessagePlugin.error(`复制日志失败: ${err.message || '未知错误'}`)
+  }
+}
+
+function scrollToLogBottom() {
+  if (!logContentRef.value) return
+  logContentRef.value.scrollTo({
+    top: logContentRef.value.scrollHeight,
+    behavior: 'smooth'
+  })
+  showScrollToBottom.value = false
+}
+
+function handleLogScroll() {
+  const el = logContentRef.value
+  if (!el) return
+  const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  showScrollToBottom.value = distanceToBottom > 100
+}
+
+function resetLogFilters() {
+  logCategoryFilter.value = 'all'
+  logSearchQuery.value = ''
+}
+
+function toggleRequestIdFilter(reqId: string) {
+  if (!reqId) return
+  if (logSearchQuery.value.trim() === reqId) {
+    logSearchQuery.value = ''
+  } else {
+    logSearchQuery.value = reqId
+  }
+}
+
 // 导出日志为可读 .log 文本
 function exportLogs() {
   try {
@@ -1332,17 +1923,7 @@ function exportLogs() {
       return
     }
 
-    // 以解析后的结构化条目为准，生成人可读的纯文本
-    // 格式：[YYYY-MM-DD HH:mm:ss.SSS] [LEVEL] <缩进>message
-    const lines = parsedLogs.value.map((entry) => {
-      const ts = entry.t
-        ? new Date(entry.t).toISOString().replace('T', ' ').replace('Z', '')
-        : '----------  --:--:--.---'
-      const lvl = entry.level.toUpperCase().padEnd(8, ' ')
-      const indent = '  '.repeat(entry.depth)
-      const prefix = entry.isGroup ? '▼ ' : ''
-      return `[${ts}] [${lvl}] ${indent}${prefix}${entry.message}`
-    })
+    const lines = formatEntriesForExport(parsedLogs.value)
 
     const header =
       `# Ceru Music Plugin Log\n` +
@@ -1546,6 +2127,234 @@ function parseLogLine(raw: string): { t: number | null; level: PluginLogLevel; m
   return { t: null, level: 'log', message: raw }
 }
 
+function shortenCorrelationId(id: string): string {
+  const clean = id.trim()
+  if (!clean) return ''
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(clean) || /^[0-9a-f]{24,}$/i.test(clean)) {
+    return `#${clean.slice(0, 6)}`
+  }
+  if (clean.length <= 10) return `#${clean}`
+  return `#${clean.slice(0, 6)}…${clean.slice(-2)}`
+}
+
+function splitUrlDisplay(rawUrl: string): { host: string; path: string } {
+  try {
+    const u = new URL(rawUrl)
+    const pathAndQuery = `${u.pathname || '/'}${u.search || ''}`
+    return {
+      host: u.host,
+      path: pathAndQuery.length > 160 ? `${pathAndQuery.slice(0, 158)}…` : pathAndQuery
+    }
+  } catch {
+    return { host: '', path: rawUrl }
+  }
+}
+
+function extractTrailingJson(input: string): { head: string; payload: Record<string, any> | null } {
+  const braceIdx = input.indexOf(' {')
+  if (braceIdx < 0 || !input.trimEnd().endsWith('}')) {
+    return { head: input.trim(), payload: null }
+  }
+  const jsonCandidate = input.slice(braceIdx + 1).trim()
+  try {
+    const parsed = JSON.parse(jsonCandidate)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { head: input.slice(0, braceIdx).trim(), payload: parsed }
+    }
+  } catch {
+    /* ignore non-JSON tail */
+  }
+  return { head: input.trim(), payload: null }
+}
+
+function extractPayloadMeta(payload: Record<string, any> | null): {
+  elapsedMs: number | null
+  httpStatus: number | null
+  chips: string[]
+  hasErrorStatus: boolean
+} {
+  if (!payload) return { elapsedMs: null, httpStatus: null, chips: [], hasErrorStatus: false }
+  const elapsedMs =
+    typeof payload.elapsedMs === 'number' && Number.isFinite(payload.elapsedMs)
+      ? Math.round(payload.elapsedMs)
+      : null
+  const httpStatus =
+    typeof payload.status === 'number' && Number.isFinite(payload.status) ? payload.status : null
+  const bizCode = payload.code
+  const chips: string[] = []
+  let hasErrorStatus = Boolean(httpStatus !== null && httpStatus >= 400)
+
+  if (bizCode !== undefined && bizCode !== null && bizCode !== httpStatus) {
+    chips.push(`code: ${bizCode}`)
+  }
+  for (const [k, v] of Object.entries(payload)) {
+    if (k === 'elapsedMs' || k === 'status' || k === 'code') continue
+    if (v === null || v === undefined || v === '') continue
+    if (k === 'error' || k === 'err' || k === 'reason') hasErrorStatus = true
+    const rendered = typeof v === 'object' ? JSON.stringify(v) : String(v)
+    if (rendered.length <= 36 && chips.length < 3) {
+      chips.push(`${k}: ${rendered}`)
+    }
+  }
+  return { elapsedMs, httpStatus, chips, hasErrorStatus }
+}
+
+function decorateLogMessage(level: PluginLogLevel, rawMessage: string): DecoratedLogTokens {
+  const msg = (rawMessage || '').trim()
+  const baseErrorLevel = level === 'error' || level === 'warn'
+
+  // 1) plugin-rpc <pluginHash> <method> <outcome>
+  const rpcMatch = /^plugin-rpc\s+(\S+)\s+(\S+)(?:\s+(.*))?$/.exec(msg)
+  if (rpcMatch) {
+    const [, instanceId, method, tailRaw = ''] = rpcMatch
+    const tail = tailRaw.trim()
+    const isOk = /^ok$/i.test(tail)
+    const isErr = baseErrorLevel || /(error|fail|denied|timeout|reject)/i.test(tail)
+    return {
+      category: isErr ? 'error' : 'rpc',
+      badge: 'RPC',
+      badgeTone: isErr ? 'red' : 'slate',
+      reqId: instanceId,
+      shortReqId: shortenCorrelationId(instanceId),
+      httpMethod: '',
+      urlHost: '',
+      urlPath: '',
+      primary: method,
+      secondary: isOk ? '' : tail,
+      metaChips: [],
+      statusText: isOk ? 'OK' : isErr ? 'ERR' : '',
+      statusTone: isOk ? 'ok' : isErr ? 'err' : 'neutral',
+      elapsedMs: null,
+      isAnomaly: isErr
+    }
+  }
+
+  // 2) [request:<id>] ...
+  const reqMatch = /^\[request:([^\]]+)\]\s+(.+)$/.exec(msg)
+  if (reqMatch) {
+    const [, reqId, body] = reqMatch
+    const { head, payload } = extractTrailingJson(body)
+    const meta = extractPayloadMeta(payload)
+
+    // 2a) HTTP <METHOD?> <URL> <phase?>
+    const httpMatch = /^HTTP\s+(?:(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+)?(\S+)(?:\s+(.*))?$/i.exec(head)
+    if (httpMatch) {
+      const [, verb = '', urlStr, phaseRaw = ''] = httpMatch
+      const phase = phaseRaw.trim()
+      const urlParts = splitUrlDisplay(urlStr)
+      const isErr = baseErrorLevel || meta.hasErrorStatus || /(失败|错误|超时|error|fail)/i.test(phase)
+      let statusText = ''
+      let statusTone: DecoratedLogTokens['statusTone'] = 'neutral'
+      if (meta.httpStatus !== null) {
+        statusText = String(meta.httpStatus)
+        statusTone = meta.httpStatus >= 400 ? 'err' : meta.httpStatus >= 300 ? 'warn' : 'ok'
+      } else if (phase) {
+        statusText = phase
+        statusTone = isErr ? 'err' : phase === '开始' ? 'pending' : 'ok'
+      }
+      return {
+        category: isErr ? 'error' : 'http',
+        badge: 'HTTP',
+        badgeTone: isErr ? 'red' : 'blue',
+        reqId,
+        shortReqId: shortenCorrelationId(reqId),
+        httpMethod: verb.toUpperCase(),
+        urlHost: urlParts.host,
+        urlPath: urlParts.path,
+        primary: urlParts.host ? '' : urlStr,
+        secondary: '',
+        metaChips: meta.chips,
+        statusText,
+        statusTone,
+        elapsedMs: meta.elapsedMs,
+        isAnomaly: isErr
+      }
+    }
+
+    // 2b) Provider/operation call: <method> <开始|完成|失败|...>
+    const opMatch = /^(\S+)(?:\s+(.*))?$/.exec(head)
+    if (opMatch) {
+      const [, opName, phaseRaw = ''] = opMatch
+      const phase = phaseRaw.trim()
+      const isErr = baseErrorLevel || meta.hasErrorStatus || /(失败|错误|异常|超时|error|fail)/i.test(phase)
+      const isDone = phase === '完成' || /^ok$/i.test(phase)
+      const isStart = phase === '开始'
+      return {
+        category: isErr ? 'error' : 'call',
+        badge: 'CALL',
+        badgeTone: isErr ? 'red' : 'teal',
+        reqId,
+        shortReqId: shortenCorrelationId(reqId),
+        httpMethod: '',
+        urlHost: '',
+        urlPath: '',
+        primary: opName,
+        secondary: !isDone && !isStart && !isErr ? phase : '',
+        metaChips: meta.chips,
+        statusText: isDone ? '完成' : isStart ? '开始' : isErr ? phase || '异常' : '',
+        statusTone: isDone ? 'ok' : isStart ? 'pending' : isErr ? 'err' : 'neutral',
+        elapsedMs: meta.elapsedMs,
+        isAnomaly: isErr
+      }
+    }
+  }
+
+  // 3) [plugin] or [<tag>] ...
+  const tagMatch = /^\[([a-zA-Z0-9_-]{2,14})\]\s+([\s\S]+)$/.exec(msg)
+  if (tagMatch) {
+    const [, rawTag, content] = tagMatch
+    const upper = rawTag.toUpperCase()
+    const isErr = baseErrorLevel || upper === 'ERROR' || upper === 'ERR'
+    const isWarn = level === 'warn' || upper === 'WARN'
+    return {
+      category: isErr || isWarn ? 'error' : 'plugin',
+      badge: upper.length > 6 ? upper.slice(0, 6) : upper,
+      badgeTone: isErr ? 'red' : isWarn ? 'amber' : 'indigo',
+      reqId: '',
+      shortReqId: '',
+      httpMethod: '',
+      urlHost: '',
+      urlPath: '',
+      primary: content,
+      secondary: '',
+      metaChips: [],
+      statusText: '',
+      statusTone: 'neutral',
+      elapsedMs: null,
+      isAnomaly: isErr || isWarn
+    }
+  }
+
+  // 4) Fallback general console log
+  const badgeByLevel: Record<PluginLogLevel, { label: string; tone: DecoratedLogTokens['badgeTone'] }> = {
+    error: { label: 'ERR', tone: 'red' },
+    warn: { label: 'WARN', tone: 'amber' },
+    info: { label: 'INFO', tone: 'blue' },
+    debug: { label: 'DBG', tone: 'indigo' },
+    group: { label: 'GROUP', tone: 'teal' },
+    groupEnd: { label: 'END', tone: 'neutral' },
+    log: { label: 'LOG', tone: 'neutral' }
+  }
+  const b = badgeByLevel[level] || badgeByLevel.log
+  return {
+    category: baseErrorLevel ? 'error' : 'general',
+    badge: b.label,
+    badgeTone: b.tone,
+    reqId: '',
+    shortReqId: '',
+    httpMethod: '',
+    urlHost: '',
+    urlPath: '',
+    primary: rawMessage,
+    secondary: '',
+    metaChips: [],
+    statusText: '',
+    statusTone: 'neutral',
+    elapsedMs: null,
+    isAnomaly: baseErrorLevel
+  }
+}
+
 /** 把原始行数组解析成带 depth / 折叠索引的渲染条目数组。 */
 const parsedLogs = computed<ParsedLogEntry[]>(() => {
   const out: ParsedLogEntry[] = []
@@ -1561,7 +2370,8 @@ const parsedLogs = computed<ParsedLogEntry[]>(() => {
         message: parsed.message,
         depth,
         isGroup: true,
-        key: i
+        key: i,
+        decorated: decorateLogMessage('group', parsed.message)
       }
       out.push(entry)
       groupStack.push(out.length - 1)
@@ -1581,7 +2391,8 @@ const parsedLogs = computed<ParsedLogEntry[]>(() => {
         message: parsed.message,
         depth,
         isGroup: false,
-        key: i
+        key: i,
+        decorated: decorateLogMessage(parsed.level, parsed.message)
       })
     }
   }
@@ -1628,6 +2439,58 @@ const visibleLogs = computed<ParsedLogEntry[]>(() => {
   return result
 })
 
+function matchesCategoryFilter(entry: ParsedLogEntry, filter: LogCategoryFilter): boolean {
+  if (filter === 'all') return true
+  const cat = entry.decorated.category
+  if (filter === 'error') return entry.decorated.isAnomaly || cat === 'error'
+  if (filter === 'http') return cat === 'http'
+  if (filter === 'rpc') return cat === 'rpc'
+  if (filter === 'call') return cat === 'call' || cat === 'plugin' || cat === 'general'
+  return true
+}
+
+const logFilterTabs = computed(() => {
+  const all = visibleLogs.value
+  let callCount = 0
+  let httpCount = 0
+  let rpcCount = 0
+  let errorCount = 0
+  for (const e of all) {
+    if (matchesCategoryFilter(e, 'call')) callCount++
+    if (matchesCategoryFilter(e, 'http')) httpCount++
+    if (matchesCategoryFilter(e, 'rpc')) rpcCount++
+    if (matchesCategoryFilter(e, 'error')) errorCount++
+  }
+  return [
+    { key: 'all' as const, label: '全部', count: all.length },
+    { key: 'call' as const, label: '接口调用', count: callCount },
+    { key: 'http' as const, label: '网络请求', count: httpCount },
+    { key: 'rpc' as const, label: 'RPC', count: rpcCount },
+    { key: 'error' as const, label: '异常', count: errorCount }
+  ]
+})
+
+const activeRequestFilter = computed(() => {
+  const q = logSearchQuery.value.trim().replace(/^#/, '')
+  if (!q) return ''
+  const hit = visibleLogs.value.find((e) => e.decorated.reqId && e.decorated.reqId === q)
+  return hit ? q : ''
+})
+
+const filteredLogs = computed<ParsedLogEntry[]>(() => {
+  const cat = logCategoryFilter.value
+  const rawQuery = logSearchQuery.value.trim().toLowerCase()
+  const cleanIdQuery = rawQuery.startsWith('#') ? rawQuery.slice(1) : rawQuery
+  return visibleLogs.value.filter((entry) => {
+    if (!matchesCategoryFilter(entry, cat)) return false
+    if (!rawQuery) return true
+    if (entry.message.toLowerCase().includes(rawQuery)) return true
+    if (cleanIdQuery && entry.decorated.reqId.toLowerCase().includes(cleanIdQuery)) return true
+    if (entry.decorated.shortReqId.toLowerCase().includes(rawQuery)) return true
+    return false
+  })
+})
+
 function toggleGroup(key: number) {
   const next = new Set(collapsedGroups.value)
   if (next.has(key)) next.delete(key)
@@ -1645,6 +2508,7 @@ onMounted(async () => {
     localUserStore.init()
   }
   await getPlugins()
+  void Promise.all([syncInstalledMarketInventory(), syncMarketCatalog(false)]).catch(() => {})
 })
 onBeforeUnmount(() => {
   stopInventoryChanges?.()
@@ -1917,11 +2781,36 @@ onBeforeUnmount(() => {
   border-radius: 12px;
   background: var(--td-bg-color-container, #fff);
   transition:
-    border-color 160ms ease,
-    background-color 160ms ease;
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .plugin-item:hover {
   background: var(--td-bg-color-container-hover, #f7f8fa);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+}
+.plugin-card-flip-move {
+  transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.plugin-card-flip-enter-active {
+  transition:
+    opacity 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.plugin-card-flip-leave-active {
+  transition:
+    opacity 130ms ease-in,
+    transform 130ms ease-in;
+}
+.plugin-card-flip-enter-from {
+  opacity: 0;
+  transform: translateY(10px) scale(0.985);
+}
+.plugin-card-flip-leave-to {
+  opacity: 0;
+  transform: scale(0.975);
 }
 .plugin-item.selected {
   border-color: color-mix(in srgb, var(--td-brand-color) 35%, var(--td-component-stroke));
@@ -1995,6 +2884,82 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   line-height: 18px;
 }
+.plugin-update-pill {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--td-brand-color) 32%, transparent);
+  background: var(--td-brand-color-light);
+  color: var(--td-brand-color);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  padding: 0 7px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.plugin-update-pill:hover:not(:disabled) {
+  background: var(--td-brand-color);
+  color: var(--td-text-color-anti, #fff);
+}
+.plugin-update-pill:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.plugin-update-pill.incompatible {
+  border-color: color-mix(in srgb, var(--td-warning-color) 35%, transparent);
+  background: var(--td-warning-color-light);
+  color: var(--td-warning-color);
+  cursor: help;
+}
+.market-update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 11px 15px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--td-brand-color) 28%, var(--td-component-stroke));
+  background: color-mix(in srgb, var(--td-brand-color-light) 55%, var(--td-bg-color-container));
+}
+.update-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.update-banner-icon {
+  font-size: 20px;
+  color: var(--td-brand-color);
+  flex-shrink: 0;
+}
+.update-banner-copy strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--td-text-color-primary);
+}
+.update-banner-copy span {
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--td-text-color-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: min(520px, 60vw);
+}
+.update-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .description {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -2057,14 +3022,17 @@ onBeforeUnmount(() => {
 .plugin-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
-  max-width: 240px;
+  align-items: center;
+  max-width: none;
+  flex-shrink: 0;
   gap: 6px 4px;
   padding-top: 1px;
 }
 .plugin-actions :deep(.t-button) {
   border-radius: 7px;
+  flex-shrink: 0;
 }
 .plugin-use-button {
   min-width: 60px;
@@ -2089,6 +3057,7 @@ onBeforeUnmount(() => {
   }
   .plugin-actions {
     grid-column: 2;
+    flex-wrap: wrap;
     justify-content: flex-start;
     max-width: none;
     padding-top: 0;
@@ -2170,324 +3139,7 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Moved to global style */
-
-.log-dialog-header {
-  display: flex;
-  align-items: center;
-  padding: 12px 20px;
-  background: var(
-    --plugins-dialog-header-bg,
-    linear-gradient(135deg, var(--plugins-console-header-bg) 0%, var(--plugins-console-bg) 100%)
-  );
-  min-height: 48px;
-  width: 100%;
-
-  .log-title {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--plugins-console-text);
-    font-weight: 600;
-    font-size: 14px;
-    flex: 1;
-
-    .iconfont {
-      font-size: 16px;
-      color: var(--plugins-console-prompt);
-    }
-  }
-
-  .log-actions {
-    display: flex;
-    gap: 8px;
-    margin-right: 12px;
-
-    :deep(.t-button) {
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid var(--plugins-console-border);
-      color: var(--plugins-console-text);
-      font-size: 12px;
-      padding: 4px 12px;
-      height: auto;
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.2) !important;
-        border-color: var(--plugins-console-prompt);
-      }
-
-      .t-icon {
-        font-size: 12px;
-      }
-    }
-  }
-
-  .mac-controls {
-    display: flex;
-    gap: 8px;
-    flex-direction: row-reverse;
-
-    .mac-button {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      cursor: pointer;
-      transition: all 0.2s ease;
-
-      &.close {
-        background: var(--plugins-mac-close);
-
-        &:hover {
-          background: #ff3b30;
-        }
-      }
-
-      &.minimize {
-        background: var(--plugins-mac-minimize);
-
-        &:hover {
-          background: #ff9500;
-        }
-      }
-
-      &.maximize {
-        background: var(--plugins-mac-maximize);
-
-        &:hover {
-          background: #30d158;
-        }
-      }
-    }
-  }
-}
-
-.console-container {
-  background: var(--plugins-console-bg);
-  color: var(--plugins-console-text);
-  font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Fira Code', 'Consolas', monospace;
-  font-size: 13px;
-  line-height: 1.4;
-  height: calc(80vh - 64px - 48px);
-  min-height: 300px;
-  display: flex;
-  flex-direction: column;
-}
-
-.console-header {
-  background: var(--plugins-console-header-bg);
-  border-bottom: 1px solid var(--plugins-console-border);
-  padding: 8px 16px;
-  flex-shrink: 0;
-
-  .console-info {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-size: 12px;
-
-    .console-prompt {
-      color: var(--plugins-console-prompt);
-      font-weight: bold;
-    }
-
-    .console-path {
-      color: var(--plugins-console-path);
-    }
-
-    .console-time {
-      color: var(--plugins-console-time);
-      margin-left: auto;
-    }
-  }
-}
-
-.console-content {
-  flex: 1;
-  overflow-y: auto;
-  scrollbar-color: var(--plugins-console-scrollbar-thumb) var(--plugins-console-scrollbar-track);
-  padding: 16px;
-  background: var(--plugins-console-bg);
-  position: relative;
-
-  &.loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  /* 自定义滚动条 */
-  &::-webkit-scrollbar {
-    width: 8px;
-  }
-
-  &::-webkit-scrollbar-track {
-    background: var(--plugins-console-scrollbar-track);
-  }
-
-  &::-webkit-scrollbar-thumb {
-    background: var(--plugins-console-scrollbar-thumb);
-    border-radius: 4px;
-
-    &:hover {
-      background: var(--plugins-console-scrollbar-thumb-hover);
-    }
-  }
-}
-
-.console-loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  color: var(--plugins-console-path);
-
-  .loading-spinner {
-    width: 20px;
-    height: 20px;
-    border: 2px solid var(--plugins-console-border);
-    border-top: 2px solid var(--plugins-console-prompt);
-    border-radius: 50%;
-    animation: spin 1s linear infinite;
-  }
-}
-
-.console-error {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--plugins-log-error);
-  padding: 12px;
-  background: rgba(255, 107, 107, 0.1);
-  border-radius: 6px;
-  border-left: 4px solid var(--plugins-log-error);
-
-  .error-icon {
-    font-size: 16px;
-  }
-}
-
-.console-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--plugins-console-path);
-  height: 200px;
-
-  .empty-icon {
-    font-size: 24px;
-    opacity: 0.6;
-  }
-}
-
-.log-entries {
-  .log-entry {
-    display: flex;
-    margin-bottom: 4px;
-    padding: 2px 0;
-    border-radius: 3px;
-    transition: background-color 0.2s ease;
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    .log-timestamp {
-      color: var(--plugins-console-time);
-      font-size: 11px;
-      width: 80px;
-      text-align: center;
-      flex-shrink: 0;
-      margin-right: 12px;
-      font-weight: 500;
-    }
-
-    .log-content {
-      flex: 1;
-      word-break: break-all;
-      white-space: pre-wrap;
-      user-select: text !important;
-    }
-
-    /* 不同日志级别的颜色 */
-    &.log-error {
-      .log-content {
-        color: var(--plugins-log-error);
-      }
-
-      .log-timestamp {
-        color: var(--plugins-log-error);
-      }
-    }
-
-    &.log-warn {
-      .log-content {
-        color: var(--plugins-log-warn);
-      }
-
-      .log-timestamp {
-        color: var(--plugins-log-warn);
-      }
-    }
-
-    &.log-info {
-      .log-content {
-        color: var(--plugins-log-info);
-      }
-
-      .log-timestamp {
-        color: var(--plugins-log-info);
-      }
-    }
-
-    &.log-debug {
-      .log-content {
-        color: var(--plugins-log-debug);
-      }
-
-      .log-timestamp {
-        color: var(--plugins-log-debug);
-      }
-    }
-
-    &.log-default {
-      .log-content {
-        color: var(--plugins-console-text);
-      }
-    }
-
-    /* group 头：可点击折叠 */
-    &.log-entry-group {
-      cursor: pointer;
-      font-weight: 600;
-
-      .log-group-caret {
-        display: inline-block;
-        width: 14px;
-        margin-right: 4px;
-        text-align: center;
-        font-size: 10px;
-        color: var(--plugins-console-text);
-        flex-shrink: 0;
-      }
-
-      &:hover {
-        background: rgba(255, 255, 255, 0.08);
-      }
-    }
-
-    &.log-entry-collapsed {
-      opacity: 0.85;
-    }
-
-    &.log-group {
-      .log-content {
-        color: var(--plugins-console-text);
-      }
-    }
-  }
-}
+/* 插件日志样式已统一移至底部全局 .ceru-plugin-log-dialog（因 attach="body"） */
 
 @keyframes spin {
   0% {
@@ -2526,46 +3178,997 @@ onBeforeUnmount(() => {
 </style>
 
 <style lang="scss">
-.runtime-diagnostics {
-  max-height: 200px;
-  overflow: auto;
-  margin-bottom: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--td-component-border);
-  border-radius: var(--td-radius-medium);
-  color: var(--td-text-color-secondary);
+.t-dialog__position:has(.ceru-plugin-log-dialog) {
+  padding: 16px 20px !important;
+  box-sizing: border-box;
 }
-.runtime-diagnostics summary { cursor: pointer; color: var(--td-text-color-primary); }
-.runtime-diagnostics div { margin-top: 4px; overflow-wrap: anywhere; }
 
-/* 日志弹窗样式 - 全局样式以支持 attach="body" */
-.log-dialog {
-  height: 80vh;
+.t-dialog.ceru-plugin-log-dialog {
+  --plog-bg: var(--plugins-console-bg, #0d1117);
+  --plog-card-bg: color-mix(in srgb, var(--plugins-console-header-bg, #161b22) 55%, var(--plugins-console-bg, #0d1117));
+  --plog-header-bg: var(--plugins-console-header-bg, #161b22);
+  --plog-border: rgba(255, 255, 255, 0.09);
+  --plog-border-strong: rgba(255, 255, 255, 0.14);
+  --plog-text: var(--plugins-console-text, #f0f6fc);
+  --plog-text-secondary: #94a3b8;
+  --plog-text-muted: #6e7681;
+  --plog-row-hover: rgba(255, 255, 255, 0.042);
+  --plog-accent: var(--plugins-console-prompt, var(--td-brand-color, #2ba471));
 
-  .t-dialog {
-    background: var(--plugins-console-bg);
-    border-radius: 12px;
-    box-shadow: var(--plugins-dialog-shadow, 0 20px 60px rgba(0, 0, 0, 0.4));
-    overflow: hidden;
-    border: 1px solid var(--plugins-console-border);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: min(85vh, 960px);
+  max-height: calc(100dvh - 52px);
+  min-width: min(680px, calc(100vw - 32px));
+  min-height: min(440px, calc(100dvh - 32px));
+  padding: 0 !important;
+  background: var(--plog-bg) !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--plog-border-strong) !important;
+  box-shadow:
+    0 28px 80px rgba(0, 0, 0, 0.52),
+    0 4px 20px rgba(0, 0, 0, 0.25),
+    0 1px 0 rgba(255, 255, 255, 0.05) inset !important;
+  overflow: hidden;
+  box-sizing: border-box;
+  transition:
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &.is-resizing {
+    transition: none !important;
+    user-select: none;
   }
 
-  .t-dialog__header {
-    background: var(--plugins-console-header-bg);
-    border-bottom: 1px solid var(--plugins-console-border);
-    padding: 0;
-    border-radius: 12px 12px 0 0;
+  &.is-maximized {
+    height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 32px);
+  }
+
+  /* 边缘与角落自由缩放手柄 */
+  .plog-resize-handle {
+    position: absolute;
+    z-index: 12;
+    touch-action: none;
+
+    &.is-right {
+      top: 0;
+      right: 0;
+      width: 7px;
+      height: calc(100% - 16px);
+      cursor: ew-resize;
+    }
+
+    &.is-left {
+      top: 0;
+      left: 0;
+      width: 7px;
+      height: calc(100% - 16px);
+      cursor: ew-resize;
+    }
+
+    &.is-bottom {
+      left: 16px;
+      right: 16px;
+      bottom: 0;
+      height: 7px;
+      cursor: ns-resize;
+    }
+
+    &.is-sw {
+      left: 0;
+      bottom: 0;
+      width: 16px;
+      height: 16px;
+      cursor: nesw-resize;
+    }
+
+    &.is-se {
+      right: 0;
+      bottom: 0;
+      width: 18px;
+      height: 18px;
+      cursor: nwse-resize;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 4px;
+      box-sizing: border-box;
+
+      &:hover .plog-resize-grip {
+        opacity: 0.9;
+      }
+    }
+  }
+
+  .plog-resize-grip {
+    width: 9px;
+    height: 9px;
+    opacity: 0.38;
+    transition: opacity 0.15s ease;
+    background:
+      linear-gradient(
+        135deg,
+        transparent 45%,
+        rgba(148, 163, 184, 0.75) 46%,
+        rgba(148, 163, 184, 0.75) 54%,
+        transparent 55%,
+        transparent 72%,
+        rgba(148, 163, 184, 0.85) 73%,
+        rgba(148, 163, 184, 0.85) 82%,
+        transparent 83%
+      );
+  }
+
+  > .t-dialog__header {
+    flex-shrink: 0;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: var(--plog-header-bg) !important;
+    border-bottom: 1px solid var(--plog-border);
+
+    .t-dialog__header-content {
+      width: 100%;
+      min-width: 0;
+    }
+  }
+
+  /* 窗口内部四周留白，让运行状态与终端控制台舒展内嵌 */
+  > .t-dialog__body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 20px 20px !important;
+    margin: 0 !important;
+    background: var(--plog-bg) !important;
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+
+  /* 经典红绿灯顶栏 */
+  .log-dialog-header {
+    display: flex;
+    align-items: center;
+    padding: 13px 20px;
+    background: linear-gradient(135deg, var(--plog-header-bg) 0%, var(--plog-bg) 100%);
+    min-height: 48px;
+    width: 100%;
+    box-sizing: border-box;
+    gap: 14px;
+
+    .log-title {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--plog-text);
+      font-weight: 600;
+      font-size: 14px;
+      flex: 1;
+      min-width: 0;
+
+      .iconfont {
+        font-size: 16px;
+        color: var(--plog-accent);
+        flex-shrink: 0;
+      }
+
+      .log-title-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .log-count-pill {
+        flex-shrink: 0;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        color: #94a3b8;
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    .log-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-right: 6px;
+      flex-shrink: 0;
+
+      .t-button {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--plog-border-strong);
+        color: var(--plog-text);
+        font-size: 12px;
+        padding: 4px 12px;
+        height: 28px;
+        border-radius: 7px;
+        transition: all 0.16s ease;
+
+        &:hover:not(:disabled) {
+          background: rgba(255, 255, 255, 0.14) !important;
+          border-color: var(--plog-accent);
+        }
+      }
+    }
+
+    .mac-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-direction: row-reverse;
+      flex-shrink: 0;
+
+      .mac-button {
+        width: 12.5px;
+        height: 12.5px;
+        border-radius: 50%;
+        cursor: pointer;
+        position: relative;
+        transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+
+        &:hover {
+          transform: scale(1.1);
+          filter: brightness(1.08);
+        }
+
+        &:active {
+          transform: scale(0.95);
+        }
+
+        &.close {
+          background: var(--plugins-mac-close, #ff5f57);
+          box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) inset;
+
+          &:hover {
+            background: #ff3b30;
+            box-shadow: 0 0 8px rgba(255, 59, 48, 0.45);
+          }
+        }
+
+        &.minimize {
+          background: var(--plugins-mac-minimize, #ffbd2e);
+          box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) inset;
+
+          &:hover {
+            background: #ff9500;
+            box-shadow: 0 0 8px rgba(255, 189, 46, 0.4);
+          }
+        }
+
+        &.maximize {
+          background: var(--plugins-mac-maximize, #28ca42);
+          box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15) inset;
+
+          &:hover {
+            background: #30d158;
+            box-shadow: 0 0 8px rgba(48, 209, 88, 0.4);
+          }
+        }
+      }
+    }
+  }
+
+  /* 运行状态卡片（带平滑 Grid 展开/收起过渡） */
+  .runtime-diagnostics {
+    flex-shrink: 0;
+    margin: 0;
+    background: var(--plog-header-bg);
+    border: 1px solid var(--plog-border);
+    border-radius: 10px;
+    color: var(--plog-text);
+    font-family: 'JetBrains Mono', 'SF Mono', 'Monaco', 'Consolas', monospace;
+    font-size: 12px;
+    overflow: hidden;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+
+    &.is-open {
+      border-color: var(--plog-border-strong);
+    }
+
+    .diag-summary {
+      width: 100%;
+      border: none;
+      background: transparent;
+      font: inherit;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      cursor: pointer;
+      user-select: none;
+      color: var(--plog-text);
+      opacity: 0.9;
+      text-align: left;
+      transition: opacity 0.16s ease, background-color 0.16s ease;
+
+      &:hover {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.04);
+      }
+    }
+
+    .diag-caret {
+      display: inline-block;
+      font-size: 11px;
+      color: var(--plog-accent);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    &.is-open .diag-caret {
+      transform: rotate(90deg);
+    }
+
+    .diag-label {
+      font-weight: 600;
+    }
+
+    .diag-pill {
+      padding: 1.5px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      color: #94a3b8;
+      background: rgba(255, 255, 255, 0.06);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .diag-collapse {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease;
+    }
+
+    &.is-open .diag-collapse {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .diag-collapse-inner {
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .diag-body {
+      max-height: 150px;
+      overflow-y: auto;
+      padding: 8px 16px 11px 28px;
+      border-top: 1px dashed var(--plog-border);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .diag-row {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
+    .diag-time {
+      flex-shrink: 0;
+      color: var(--plog-text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .diag-method {
+      color: #93c5fd;
+    }
+
+    .diag-origin {
+      color: var(--plog-text-muted);
+      opacity: 0.85;
+    }
+
+    .diag-tag {
+      padding: 0 6px;
+      border-radius: 4px;
+      background: rgba(52, 211, 153, 0.14);
+      color: #6ee7b7;
+      font-size: 11px;
+    }
+
+    .diag-err {
+      color: #f87171;
+    }
+
+    .diag-empty {
+      margin: 2px 0;
+      color: var(--plog-text-muted);
+    }
+  }
+
+  /* 终端主容器卡片 */
+  .console-container {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--plog-card-bg);
+    border: 1px solid var(--plog-border);
+    border-radius: 10px;
     overflow: hidden;
   }
 
-  .t-dialog__body {
-    padding: 0;
-    background: var(--plugins-console-bg);
-    border-left: 2px solid var(--plugins-console-border);
-    border-right: 2px solid var(--plugins-console-border);
-    border-bottom: 2px solid var(--plugins-console-border);
-    border-radius: 0 0 12px 12px;
-    overflow: hidden;
+  .console-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--plog-header-bg);
+    border-bottom: 1px solid var(--plog-border);
+    flex-shrink: 0;
+
+    .console-info {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-family: 'JetBrains Mono', 'SF Mono', 'Monaco', 'Consolas', monospace;
+      font-size: 12px;
+      min-width: 0;
+
+      .console-prompt {
+        color: var(--plog-accent);
+        font-weight: 700;
+      }
+
+      .console-path {
+        color: var(--plugins-console-path, #8b949e);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+
+    .console-controls {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-left: auto;
+    }
+  }
+
+  .plog-filter-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2.5px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .plog-filter-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.14s ease;
+
+    &:hover {
+      color: #e2e8f0;
+    }
+
+    &.is-active {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.11);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+    }
+
+    &.has-alert:not(.is-active) {
+      color: #fca5a5;
+    }
+
+    .plog-tab-count {
+      font-size: 10px;
+      font-variant-numeric: tabular-nums;
+      padding: 0 5px;
+      line-height: 14px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      color: inherit;
+      opacity: 0.85;
+    }
+
+    &.has-alert .plog-tab-count {
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+      opacity: 1;
+    }
+  }
+
+  .plog-search-box {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 185px;
+    height: 28px;
+    padding: 0 7px 0 26px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+
+    &:focus-within,
+    &.has-value {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: color-mix(in srgb, var(--plog-accent) 60%, transparent);
+    }
+
+    .plog-search-icon {
+      position: absolute;
+      left: 8px;
+      color: #64748b;
+      pointer-events: none;
+    }
+
+    .plog-search-input {
+      width: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: #e2e8f0;
+      font-size: 11.5px;
+      font-family: inherit;
+
+      &::placeholder {
+        color: #64748b;
+      }
+    }
+
+    .plog-search-clear {
+      width: 15px;
+      height: 15px;
+      border: none;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+      font-size: 11px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.22);
+        color: #fff;
+      }
+    }
+  }
+
+  /* 日志滚动视口（四周舒适内边距） */
+  .plog-viewport-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--plog-bg);
+  }
+
+  .plog-viewport {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 14px 16px;
+    background: var(--plog-bg);
+    font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+    font-size: 12.2px;
+    line-height: 1.5;
+    scrollbar-width: thin;
+    scrollbar-color: #283141 transparent;
+
+    &.is-centered {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    &::-webkit-scrollbar {
+      width: 7px;
+    }
+
+    &::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+
+      &:hover {
+        background: rgba(148, 163, 184, 0.36);
+      }
+    }
+  }
+
+  .plog-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    color: #64748b;
+    font-family: var(--td-font-family);
+    font-size: 13px;
+
+    .plog-empty-svg {
+      opacity: 0.45;
+    }
+  }
+
+  .plog-spinner {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.1);
+    border-top-color: #34d399;
+    animation: plogSpin 0.85s linear infinite;
+  }
+
+  .plog-reset-filter-btn {
+    margin-top: 2px;
+    padding: 5px 12px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: #cbd5e1;
+    font-size: 12px;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: #fff;
+    }
+  }
+
+  .plog-error-banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 560px;
+    padding: 12px 16px;
+    border-radius: 10px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(248, 113, 113, 0.28);
+    color: #fca5a5;
+    font-size: 12.5px;
+
+    .plog-error-badge {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: rgba(239, 68, 68, 0.25);
+      color: #fecaca;
+    }
+  }
+
+  /* 结构化单行日志 */
+  .plog-rows {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .plog-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3.5px 16px 3.5px 14px;
+    border-left: 2px solid transparent;
+    transition: background-color 0.12s ease;
+
+    &:hover {
+      background: var(--plog-row-hover);
+    }
+
+    &.is-cat-rpc {
+      opacity: 0.78;
+
+      &:hover {
+        opacity: 1;
+      }
+    }
+
+    &.is-req-focused {
+      background: rgba(56, 189, 248, 0.08);
+      border-left-color: #38bdf8;
+    }
+
+    &.log-error,
+    &.is-cat-error {
+      background: rgba(239, 68, 68, 0.055);
+      border-left-color: #ef4444;
+
+      &:hover {
+        background: rgba(239, 68, 68, 0.095);
+      }
+
+      .plog-primary-text {
+        color: #fca5a5;
+      }
+    }
+
+    &.log-warn {
+      border-left-color: #f59e0b;
+
+      .plog-primary-text {
+        color: #fde68a;
+      }
+    }
+
+    &.is-group {
+      cursor: pointer;
+      font-weight: 600;
+    }
+
+    &.is-collapsed {
+      opacity: 0.82;
+    }
+  }
+
+  .plog-ts {
+    flex-shrink: 0;
+    width: 60px;
+    font-size: 11px;
+    color: #5b677a;
+    font-variant-numeric: tabular-nums;
+    user-select: text;
+  }
+
+  .plog-cat-badge {
+    flex-shrink: 0;
+    width: 48px;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    line-height: 17px;
+    border-radius: 4px;
+    user-select: none;
+
+    &.tone-teal {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.14);
+    }
+
+    &.tone-blue {
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.13);
+    }
+
+    &.tone-slate {
+      color: #94a3b8;
+      background: rgba(148, 163, 184, 0.1);
+    }
+
+    &.tone-indigo {
+      color: #c4b5fd;
+      background: rgba(167, 139, 250, 0.14);
+    }
+
+    &.tone-amber {
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.16);
+    }
+
+    &.tone-red {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.18);
+    }
+
+    &.tone-neutral {
+      color: #94a3b8;
+      background: rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  .plog-group-caret {
+    flex-shrink: 0;
+    width: 12px;
+    text-align: center;
+    color: #94a3b8;
+    font-size: 11px;
+  }
+
+  .plog-req-chip {
+    flex-shrink: 0;
+    padding: 0 6px;
+    height: 18px;
+    line-height: 16px;
+    border-radius: 4px;
+    font-family: inherit;
+    font-size: 10.5px;
+    color: #7c8aa0;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    cursor: pointer;
+    transition: all 0.14s ease;
+
+    &:hover,
+    &.is-active {
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.34);
+    }
+  }
+
+  .plog-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 7px;
+    user-select: text;
+    word-break: break-word;
+  }
+
+  .plog-http-verb {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #93c5fd;
+    letter-spacing: 0.02em;
+  }
+
+  .plog-url-host {
+    color: #7c8aa0;
+  }
+
+  .plog-url-path {
+    color: #e2e8f0;
+    font-weight: 500;
+  }
+
+  .plog-primary-text {
+    color: #e2e8f0;
+    white-space: pre-wrap;
+  }
+
+  .plog-row.is-cat-call .plog-primary-text {
+    color: #f1f5f9;
+    font-weight: 500;
+  }
+
+  .plog-row.is-cat-rpc .plog-primary-text {
+    color: #94a3b8;
+  }
+
+  .plog-secondary-text {
+    color: #8b98ad;
+    font-size: 11.5px;
+  }
+
+  .plog-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 6px;
+    line-height: 17px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    color: #94a3b8;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .plog-right-meta {
+    flex-shrink: 0;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding-left: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .plog-status-pill {
+    padding: 0 6px;
+    line-height: 17px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+
+    &.tone-ok {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.13);
+    }
+
+    &.tone-pending {
+      color: #7c8aa0;
+      background: rgba(148, 163, 184, 0.09);
+      font-weight: 500;
+    }
+
+    &.tone-warn {
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.15);
+    }
+
+    &.tone-err {
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.18);
+    }
+
+    &.tone-neutral {
+      color: #94a3b8;
+      background: rgba(255, 255, 255, 0.06);
+    }
+  }
+
+  .plog-duration-pill {
+    min-width: 48px;
+    text-align: right;
+    font-size: 11px;
+    color: #7c8aa0;
+
+    &.is-slow {
+      color: #fbbf24;
+    }
+
+    &.is-very-slow {
+      color: #f87171;
+      font-weight: 600;
+    }
+  }
+
+  .plog-scroll-bottom-btn {
+    position: absolute;
+    right: 20px;
+    bottom: 16px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: #e2e8f0;
+    background: rgba(22, 28, 40, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover {
+      color: #fff;
+      border-color: rgba(52, 211, 153, 0.45);
+      transform: translateY(-1px);
+    }
+  }
+}
+
+@keyframes plogSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 </style>

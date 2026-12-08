@@ -164,6 +164,24 @@ interface CustomAPI {
     onStreamEnd: (callback: (data: { streamId: string }) => void) => void
     onStreamError: (callback: (data: { streamId: string; error: string }) => void) => void
     removeStreamListeners: () => void
+    startDialogStream: (payload: {
+      streamId?: string
+      prompt: string
+      system?: string
+      temperature?: number
+      maxOutputChars?: number
+    }) => Promise<{ streamId: string; model: string }>
+    cancelDialogStream: (streamId: string) => Promise<{ ok: boolean }>
+    onDialogStreamEvent: (
+      callback: (event: {
+        streamId: string
+        type: 'start' | 'delta' | 'finish' | 'error'
+        delta?: string
+        text?: string
+        model?: string
+        error?: string
+      }) => void
+    ) => () => void
   }
 
   windowClose: {
@@ -197,6 +215,7 @@ interface CustomAPI {
     marketPreview: (key: string, value: import('@common/pluginMarket').MarketInstall) => Promise<import('@common/pluginMarket').MarketReview>
     marketDismiss: (key: string) => Promise<void>
     marketInstall: (key: string) => Promise<void>
+    marketQuickUpdate: (value: import('@common/pluginMarket').MarketInstall) => Promise<import('@common/pluginMarket').MarketQuickUpdateResult>
     accountConnections: (pluginId:string,itemId:string,validate?:boolean) => Promise<{active:string|null;rows:{id:string;expired?:boolean;syncLikes?:boolean;summary:import('@shiqianjiang/ceru-plugin-sdk').AccountSummary}[]}>
     accountLikes:(pluginId:string,itemId:string,connection:string,enabled:boolean,ref?:import('@shiqianjiang/ceru-plugin-sdk').ResourceRef)=>Promise<void>
     accountCollection: (pluginId:string,itemId:string,capability:import('@shiqianjiang/ceru-plugin-sdk').AccountListCapability,connection:string,cursor?:string)=>Promise<import('@shiqianjiang/ceru-plugin-sdk').Page<import('@shiqianjiang/ceru-plugin-sdk').ContentEntity>>
@@ -259,7 +278,8 @@ interface CustomAPI {
       surfaceId: string,
       slot?: string,
       section?: import('@common/pluginPlaylistContext').PlaylistSectionContext,
-      region?: string
+      region?: string,
+      slotContext?: import('@common/pluginSlotContext').SlotMountContext
     ) => Promise<import('@common/pluginDrawer').PluginVisibleSession>
     surfaceReady: (
       pluginId: string,
@@ -351,6 +371,8 @@ interface CustomAPI {
     loadAllPlugins: () => Promise<any>
     getPluginLog: (pluginId: string) => Promise<any>
   }
+  ai: typeof import('./desktopApi').desktopApi.ai
+  agent: typeof import('./desktopApi').desktopApi.agent
   ping: (callback: Function<any>) => undefined
   pingService: {
     start: () => undefined

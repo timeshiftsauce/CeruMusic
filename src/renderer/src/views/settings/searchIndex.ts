@@ -68,19 +68,27 @@ export const searchItems: SearchItem[] = [
     keywords: ['SMTC', '系统', '封面', '高清']
   },
 
-  // AI
+  // AI Agent
   {
     id: 'ai-api-config',
     category: 'ai',
-    title: 'DeepSeek API 配置',
-    description: '配置您的 DeepSeek API Key 以使用 AI 功能',
-    keywords: ['key', 'token', '人工智能']
+    title: '连接与听歌偏好',
+    description: '连接 DeepSeek、硅基流动等智能服务密钥并设置听歌口味',
+    keywords: ['key', 'token', '小酱', '人工智能', 'ai', 'deepseek', 'siliconflow', 'openai', 'ollama']
   },
   {
-    id: 'ai-floatball',
+    id: 'ai-skills-manage',
     category: 'ai',
-    title: 'AI 浮球设置',
-    keywords: ['悬浮', '助手']
+    title: '专属习惯与内置技能',
+    description: '添加个人选歌习惯或管理小酱自带的音乐与软件技能',
+    keywords: ['小酱', '习惯', '技能', '选歌', '口味']
+  },
+  {
+    id: 'ai-tools-manage',
+    category: 'ai',
+    title: '操作安全保护开关',
+    description: '管理删除歌单、卸载插件等敏感操作的询问策略',
+    keywords: ['安全', '保护', '询问', '权限', '插件', '歌单']
   },
 
   // Playback

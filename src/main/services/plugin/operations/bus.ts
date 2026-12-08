@@ -44,6 +44,7 @@ import type {
 import { isDeepStrictEqual } from 'node:util'
 
 let revision = 0,
+  lyricsRevision = 0,
   names: string[] = [],
   policy: PlaybackHookPolicy | undefined
 type HookName = import('@common/pluginHookControls').HookName
@@ -242,6 +243,7 @@ export function summarizeHookChange(
 const history = new Map<string, HookActivity[]>()
 export const hookSnapshot = () => ({
   revision,
+  lyricsRevision,
   names: [...names],
   announce: policy?.snapshot().announce ?? true
 })
@@ -249,8 +251,8 @@ function broadcast() {
   revision++
   publishHookNames(hookSnapshot())
 }
-function changed() {
-  const next = [
+function computeHookNames() {
+  return [
     ...operationBus.names(),
     ...resolveBus.names(),
     ...routeBus.names(),
@@ -264,10 +266,28 @@ function changed() {
     ...linkBus.names(),
     ...notificationBus.names()
   ]
+}
+function changed() {
+  const next = computeHookNames()
   if (JSON.stringify(names) !== JSON.stringify(next)) {
     names = next
     broadcast()
   }
+}
+function lyricChanged() {
+  const hadLyrics = names.some(isLyricOperation)
+  const next = computeHookNames()
+  const hasLyrics = next.some(isLyricOperation)
+  if (!hadLyrics && !hasLyrics) {
+    if (JSON.stringify(names) !== JSON.stringify(next)) {
+      names = next
+      broadcast()
+    }
+    return
+  }
+  lyricsRevision++
+  names = next
+  broadcast()
 }
 function warn(pluginId: string, name: HookName, paused: boolean) {
   console.warn('插件拦截' + (paused ? '已暂停' : '出错'), pluginId, name)
@@ -338,7 +358,7 @@ export const windowBus = new OperationEngine(
 export const lyricBus = new OperationEngine(
   LYRIC_OPERATIONS,
   lyricInput,
-  changed,
+  lyricChanged,
   warn,
   undefined,
   blocked,
@@ -447,6 +467,39 @@ export function setupHookPolicy(file: string, safeMode = false) {
   notificationBus.setPaused(policy.snapshot().paused)
   routeBus.setPaused(policy.snapshot().paused)
 }
+export function invalidatePluginHooks(pluginId: string, name?: string): boolean {
+  if (name !== undefined) {
+    if (isLyricOperation(name)) return lyricBus.invalidate(pluginId, name)
+    if (isDownloadOperation(name)) return downloadBus.invalidate(pluginId, name)
+    if (isLibraryOperation(name)) return libraryBus.invalidate(pluginId, name)
+    if (isSearchOperation(name)) return searchBus.invalidate(pluginId, name)
+    if (name === 'share.create') return sharingBus.invalidate(pluginId, name)
+    if (name === 'link.open') return linkBus.invalidate(pluginId, name)
+    if (name === 'notification.show') return notificationBus.invalidate(pluginId, name)
+    if (name === 'window.close') return windowBus.invalidate(pluginId, name)
+    if (name === 'account.switch') return accountBus.invalidate(pluginId, name)
+    if (name === 'player.resolve') return resolveBus.invalidate(pluginId, name)
+    return operationBus.invalidate(pluginId, name as any)
+  }
+  let updated = false
+  for (const bus of [
+    lyricBus,
+    searchBus,
+    libraryBus,
+    downloadBus,
+    sharingBus,
+    linkBus,
+    notificationBus,
+    windowBus,
+    accountBus,
+    resolveBus,
+    operationBus
+  ]) {
+    if (bus.invalidate(pluginId)) updated = true
+  }
+  return updated
+}
+
 export function getHookControls() {
   return {
     ...policy!.snapshot(),

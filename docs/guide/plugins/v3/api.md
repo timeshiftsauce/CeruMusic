@@ -16,10 +16,12 @@ Logic 的默认导出用 `definePlugin((ctx) => { ... })`。`ctx` 由沙箱为�
 | 我想做什么 | 从这些接口开始 |
 | --- | --- |
 | 声明和处理 UI 动作 | `ctx.actions.register`，`ctx.ui.views.setState`，`ctx.ui.pages.open/close` |
+| 双向 AI 集成（提供工具/Skill 或调用宿主 AI API 与封装 UI） | `ctx.aiTools.register` 暴露具名工具，`ctx.ai.getStatus/generate/chat/generateJson/askDialog/openCopilot/openSettings` 复用宿主 AI 模型与流式 UI（[完整教程](./ai-agent)） |
 | 得到配置和持久状态 | `ctx.config.get<T>()`、`ctx.storage.get/set/delete` |
 | 使用宿主通知、对话框和进度 | `ctx.ui.notify`、`ctx.ui.dialogs`、`ctx.ui.progress` |
 | 请求 HTTP 或建立实时连接 | `ctx.http.create/request`、`ctx.sockets` |
-| 搜索、播放、加入队列 | `ctx.music` 聚合音源，`ctx.player` 和 `ctx.queue` 管播放状态与队列 |
+| 搜索、播放、加入队列 | `ctx.music` 聚合音源，`ctx.player`（含当前歌曲 `liked` 状态）和 `ctx.queue` 管播放状态与队列 |
+| 查询或修改「我的喜欢」收藏 | `ctx.favorites.getCurrent/isLiked/contains/list/add/remove` 与 `ctx.events.on('favorites.changed', ...)`（[桌面服务练习](./desktop-api)） |
 | 提供音乐数据 | `ctx.providers.register`、`ctx.playlistImporters.register`、`ctx.lyricConverters.register` |
 | 管理宿主曲库 | `ctx.library.playlists` 列出/读歌单、导入、移除曲目和清空；`ctx.app.call` 提供创建/删除歌单、添加/移除曲目的可拦截操作 |
 | 注册自己的外部账号 | `ctx.accounts.register/current/reportExpired`、`ctx.credentials.get` |

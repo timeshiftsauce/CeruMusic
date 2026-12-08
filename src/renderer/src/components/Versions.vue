@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { reactive } from 'vue'
-import { CodeIcon, LogoChromeIcon, ThunderIcon } from 'tdesign-icons-vue-next'
+import { AppIcon, CodeIcon, LogoChromeIcon, ThunderIcon } from 'tdesign-icons-vue-next'
+import { HOST_API_VERSION, HOST_LOGIC_RUNTIME } from '@common/pluginCompatibility'
 
 const versions = reactive({ ...desktopBridge.electron.process.versions })
 </script>
@@ -16,6 +17,10 @@ const versions = reactive({ ...desktopBridge.electron.process.versions })
     </li>
     <li>
       <CodeIcon class="version-icon" /> <span>Node v{{ versions.node }}</span>
+    </li>
+    <li>
+      <AppIcon class="version-icon" />
+      <span>插件环境 v{{ HOST_API_VERSION }}（{{ HOST_LOGIC_RUNTIME }}）</span>
     </li>
   </ul>
 </template>

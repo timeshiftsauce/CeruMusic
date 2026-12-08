@@ -163,6 +163,21 @@ test('offers only forward updates and explicitly identifies a protocol upgrade',
   expect(marketAction({ ...entry, apiVersion: 3 }, { runtime: 2, version: entry.version })).toBe(
     '升级至 V3'
   )
+  const host = { appVersion: '2.7.0', hostApi: '3.1.0', logicRuntime: 'ceru-js@1' }
+  expect(
+    marketAction(
+      { ...entry, apiVersion: 3, requires: { appVersion: '>=2.8.0', hostApi: '^3.0.0' } },
+      undefined,
+      host
+    )
+  ).toBe('需升级澜音')
+  expect(
+    marketAction(
+      { ...entry, apiVersion: 3, requires: { hostApi: '^3.2.0' } },
+      { runtime: 3, version: '0.1.0' },
+      host
+    )
+  ).toBe('内核版本不满足')
 })
 
 test('uses the pinned CDN revision for both the index and its resources when main is behind', async () => {

@@ -1,6 +1,6 @@
 {
   "name": "ceru-music",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "澜音 - 一款简洁优雅的音乐播放器",
   "main": "./out/main/index.js",
   "author": "澜音团队",
@@ -42,16 +42,19 @@
     "check:packaged-files": "node scripts/check-packaged-files.mjs"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "^4.0.115",
+    "@ai-sdk/deepseek": "^3.0.94",
+    "@ai-sdk/google": "^4.0.133",
+    "@ai-sdk/openai": "^4.0.130",
+    "@ai-sdk/openai-compatible": "^3.0.100",
     "@applemusic-like-lyrics/lyric": "1.1.0",
     "@applemusic-like-lyrics/ttml": "1.0.1",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
-    "@langchain/core": "^0.3.71",
-    "@langchain/deepseek": "^0.1.0",
-    "@langchain/openai": "^0.6.7",
-    "@shiqianjiang/ceru-plugin-core": "3.1.0",
-    "@shiqianjiang/ceru-plugin-issuer": "3.1.0",
-    "@shiqianjiang/ceru-plugin-sdk": "3.1.0",
+    "@shiqianjiang/ceru-plugin-core": "3.2.0",
+    "ai": "^7.1.1",
+    "@shiqianjiang/ceru-plugin-issuer": "3.2.0",
+    "@shiqianjiang/ceru-plugin-sdk": "3.2.0",
     "ceru-plugin-core-v2": "npm:@shiqianjiang/ceru-plugin-core@0.3.16",
     "ceru-plugin-issuer-v2": "npm:@shiqianjiang/ceru-plugin-issuer@0.3.16",
     "ceru-plugin-sdk-v2": "npm:@shiqianjiang/ceru-plugin-sdk@0.3.16",
@@ -74,11 +77,11 @@
     "socks-proxy-agent": "^8.0.5",
     "upnp-mediarenderer-client": "^1.4.0",
     "uuid": "^13.0.0",
-    "zlib": "^1.0.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@applemusic-like-lyrics/core": "file:vendor/amll/applemusic-like-lyrics-core-0.6.0+git.e13c5e6.tgz",
-    "@applemusic-like-lyrics/vue": "0.6.0",
+    "@applemusic-like-lyrics/core": "0.7.2",
+    "@applemusic-like-lyrics/vue": "0.7.2",
     "@babel/plugin-transform-arrow-functions": "^7.27.1",
     "@babel/plugin-transform-classes": "^7.28.3",
     "@electron-toolkit/eslint-config-prettier": "3.0.0",
@@ -112,6 +115,8 @@
     "@vitejs/plugin-vue": "^6.0.0",
     "@vueuse/core": "^13.9.0",
     "animate.css": "^4.1.1",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "color-extraction": "^1.0.8",
     "cross-env": "^10.1.0",
     "crypto-js": "^4.2.0",
@@ -129,6 +134,7 @@
     "jss": "^10.10.0",
     "jss-preset-default": "^10.10.0",
     "lodash": "^4.17.21",
+    "lucide-vue-next": "^0.577.0",
     "markdown-it-footnote": "^4.0.0",
     "marked": "^16.1.2",
     "mitt": "^3.0.1",
@@ -139,6 +145,7 @@
     "playwright": "^1.60.0",
     "prettier": "^3.6.2",
     "qrcode": "^1.5.4",
+    "reka-ui": "2.7.0",
     "sass-embedded": "^1.90.0",
     "scss": "^0.2.4",
     "tdesign-icons-vue-next": "^0.4.1",
@@ -161,15 +168,13 @@
     "vue": "3.5.21",
     "vue-eslint-parser": "^10.2.0",
     "vue-router": "^4.5.1",
+    "vue-sonner": "^2.0.9",
     "vue-tsc": "3.0.3",
     "@electron/asar": "3.4.1"
   },
   "resolutions": {
-    "@applemusic-like-lyrics/core": "file:vendor/amll/applemusic-like-lyrics-core-0.6.0+git.e13c5e6.tgz",
     "**/vitest/vite": "7.1.2",
-    "buffer": "^6.0.3",
-    "@langchain/core": "^0.3.71",
-    "@langchain/openai": "^0.6.7"
+    "buffer": "^6.0.3"
   },
   "engines": {
     "node": ">=22.14.0"

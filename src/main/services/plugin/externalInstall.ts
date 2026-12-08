@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { readInstalledArtifact, sniffManifestVersion } from './runtimes'
+import { assertArtifactCompatible } from './hostEnvironment'
 import { readGuestInfo } from 'ceru-plugin-core-v2/guests'
 import { enqueueDeepLink, getPendingDeepLinks } from '../../router/pendingLinks'
 import pluginService from './index'
@@ -53,7 +54,9 @@ export async function prepareExternalPlugin(sequence: number) {
   const parents = await pluginService.getPluginsList()
   const runtime = sniffManifestVersion(code)
   if (runtime === 2 || runtime === 3 || target) {
-    const { manifest } = readInstalledArtifact(code, runtime).header
+    const parsed = readInstalledArtifact(code, runtime)
+    assertArtifactCompatible(parsed)
+    const { manifest } = parsed.header
     const existing = parents.find((p) => p.pluginInfo.id === manifest.id)
     if (target && existing?.pluginId !== target) throw new Error('更新插件 ID 不匹配')
     drafts.set(sequence, { code, name, target, native: true })

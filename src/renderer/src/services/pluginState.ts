@@ -87,18 +87,14 @@ function implementationState(source: string, owner?: string) {
 export const sourcePickerEntries = computed(() => {
   const store = LocalUserDetailStore()
   return Object.entries(store.userInfo.supportedSources ?? {}).flatMap(([source,info]) => {
-    const owners = activePluginContributions.value.filter(item => item.providerMethods?.[source] && item.descriptor.providers.some((provider: ConditionalPage) => provider.id === source))
-    const split = owners.some(item => item.descriptor.providers.some((provider: ConditionalPage) => provider.id === source && (provider.when || provider.beforeSelect)))
-    const candidates = split ? owners.map(item => item.pluginId) : [selectableSourceOwners.value[source]]
-    return candidates.flatMap(owner => {
-      const status = implementationState(source,owner)
-      if (status.state === 'pending' || status.state === 'hidden') return []
-      const plugin = owners.find(item => item.pluginId === owner), provider = plugin?.descriptor.providers.find((item: ConditionalPage) => item.id === source)
-      return [{source,owner,split,key:JSON.stringify([source,owner]),name:(split ? provider?.name ?? info.name : info.name) || source,type:info.type,
-        iconUrl:plugin?.providerIconUrls?.[source] ?? (!split ? providerIconUrls.value[source] : undefined),
-        selected:store.userInfo.selectSources === source && selectableSourceOwners.value[source] === owner,
-        disabled:status.state === 'disabled',reason:status.state === 'disabled' ? status.reason : undefined}]
-    })
+    const owner = selectableSourceOwners.value[source]
+    const status = implementationState(source,owner)
+    if (status.state === 'pending' || status.state === 'hidden') return []
+    const plugin = activePluginContributions.value.find(item => item.pluginId === owner && item.providerMethods?.[source] && item.descriptor.providers.some((provider: ConditionalPage) => provider.id === source))
+    return [{source,owner,key:JSON.stringify([source,owner]),name:info.name || source,type:info.type,
+      iconUrl:plugin?.providerIconUrls?.[source] ?? providerIconUrls.value[source],
+      selected:store.userInfo.selectSources === source && selectableSourceOwners.value[source] === owner,
+      disabled:status.state === 'disabled',reason:status.state === 'disabled' ? status.reason : undefined}]
   })
 })
 
@@ -106,7 +102,7 @@ let selectionAttempt: { id: string; cancel: AbortController } | undefined
 
 export async function chooseSourceEntry(source: string, owner?: string) {
   const available = () => canPersistMusicData() && sourcePickerEntries.value.some(entry =>
-    entry.source === source && !entry.disabled && (entry.owner === owner || (!entry.split &&
+    entry.source === source && !entry.disabled && (entry.owner === owner || (
       LocalUserDetailStore().userInfo.selectSources === source && activePluginContributions.value.some(plugin =>
         plugin.pluginId === owner && plugin.providerMethods?.[source] && plugin.descriptor.providers.some((item: ConditionalPage) => item.id === source)))))
   if (!available()) return false
@@ -190,8 +186,15 @@ export function markPluginUIReady() {
   resolveUIReady = undefined
 }
 
+const enabledOrderOf = (item: any) =>
+  typeof item.enabledOrder === 'number' && Number.isFinite(item.enabledOrder)
+    ? item.enabledOrder
+    : (item.order ?? 0)
+
 export const activePluginContributions = computed(() =>
-  pluginContributions.value.filter((item) => item.enabled)
+  pluginContributions.value
+    .filter((item) => item.enabled)
+    .sort((a, b) => enabledOrderOf(a) - enabledOrderOf(b))
 )
 /** Provider artwork comes from its own running plugin's declared image resources. */
 export const providerIconUrls = computed<Record<string, string>>(() => {
@@ -253,7 +256,9 @@ export async function refreshPluginContributions(force = false): Promise<void> {
       const restorationReady = restorationSettled
       const next = await desktopBridge.api.plugins.contributions()
       const changed = JSON.stringify(next) !== JSON.stringify(pluginContributions.value)
-      const enabled = next.filter((item) => item.enabled)
+      const enabled = next
+        .filter((item) => item.enabled)
+        .sort((a, b) => enabledOrderOf(a) - enabledOrderOf(b))
       const selected =
         enabled.find((item) => item.pluginId === store.userInfo.pluginId) ??
         enabled.find((item) => item.descriptor.providers?.length)
@@ -275,7 +280,7 @@ export async function refreshPluginContributions(force = false): Promise<void> {
         const options = implementations.filter((item) => item.provider.id === source)
         const saved = options.find((item) => item.pluginId === sourcePluginMap[source])
         activeSourceOwners[source] = (saved ?? options[0]).pluginId
-        if (saved || !sourcePluginMap[source] || (restorationReady && !retainsPreference(source)))
+        if (saved || !sourcePluginMap[source] || restorationReady)
           sourcePluginMap[source] = activeSourceOwners[source]
       }
       for (const source of Object.keys(sourcePluginMap))
@@ -423,7 +428,11 @@ export const playlistImportMenus = computed(() =>
 )
 
 export const homeSections = computed(() => {
-  const selected = LocalUserDetailStore().userInfo.uiPluginMap ?? {}
+  const store = LocalUserDetailStore()
+  const selected = store.userInfo.uiPluginMap ?? {}
+  const currentSource = store.userInfo.selectSources || ''
+  const capabilityMap = store.userInfo.capabilityPluginMap ?? {}
+  const sourceOwner = currentSource ? selectableSourceOwners.value[currentSource] : undefined
   const sections = activePluginContributions.value.flatMap(({ pluginId, descriptor }) =>
     [
       ...descriptor.homeSections,
@@ -435,9 +444,21 @@ export const homeSections = computed(() => {
   return sections.filter((section) => {
     const matches = sections.filter((item) => item.kind === section.kind)
     if (matches.length <= 1 || section.kind === 'custom') return true
-    const owner = matches.some((item) => item.pluginId === selected[`home:${section.kind}`])
-      ? selected[`home:${section.kind}`]
-      : matches[0].pluginId
+    const explicit = selected[`home:${section.kind}`]
+    const capability =
+      section.kind === 'playlists'
+        ? 'playlists.browse'
+        : section.kind === 'charts'
+          ? 'charts.list'
+          : ''
+    const preferred =
+      (currentSource && capability && capabilityMap[`${currentSource}:${capability}`]) ||
+      sourceOwner
+    const owner = matches.some((item) => item.pluginId === explicit)
+      ? explicit
+      : matches.some((item) => item.pluginId === preferred)
+        ? preferred
+        : matches[0].pluginId
     return section.pluginId === owner
   })
 })

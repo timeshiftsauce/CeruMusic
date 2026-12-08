@@ -4,8 +4,11 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
 import { useSettingsStore } from '@renderer/store/Settings'
+import { useAgentStore } from '@renderer/store/Agent'
+import { hasXiaojiangUpgradeBadge } from '@renderer/services/xiaojiangOnboarding'
 import { storeToRefs } from 'pinia'
 import NotificationBell from './notifications/NotificationBell.vue'
+import { ChatBubbleSmileIcon } from 'tdesign-icons-vue-next'
 import { runWindowClose } from '@renderer/plugin/operations'
 import { closeConfiguredWindow } from '@renderer/plugin/windowClose'
 
@@ -22,6 +25,7 @@ const { userInfo } = storeToRefs(Store)
 
 const settingsStore = useSettingsStore()
 const { settings } = storeToRefs(settingsStore)
+const agentStore = useAgentStore()
 
 type ControlStyle = 'traffic-light' | 'windows'
 
@@ -133,7 +137,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-show="!isAppFullscreen" :class="controlsClass">
+  <div v-show="!isAppFullscreen" :class="controlsClass" data-app-titlebar-controls>
     <div class="left">
       <div class="back-box">
         <t-button
@@ -159,6 +163,27 @@ onBeforeUnmount(() => {
       <div v-if="showAccount" class="account-module">
         <UserCapsule :color="color" />
       </div>
+
+      <!-- 澜音智能体入口 -->
+      <t-button
+        v-if="showSettings && agentStore.config.showTopbarEntry !== false"
+        shape="circle"
+        theme="default"
+        variant="text"
+        class="control-btn settings-btn agent-btn"
+        :class="{ streaming: agentStore.isStreaming, 'has-upgrade': hasXiaojiangUpgradeBadge }"
+        :title="
+          hasXiaojiangUpgradeBadge
+            ? '小酱焕新升级 · 点击体验新功能 (Ctrl+J)'
+            : '小酱 · 音乐助手 (Ctrl+J)'
+        "
+        aria-label="小酱音乐助手"
+        @click="agentStore.toggleDrawer()"
+      >
+        <ChatBubbleSmileIcon size="16" class="agent-glyph" />
+        <span v-if="agentStore.isStreaming" class="agent-stream-dot"></span>
+        <span v-else-if="hasXiaojiangUpgradeBadge" class="agent-upgrade-dot"></span>
+      </t-button>
 
       <!-- 设置按钮 -->
       <NotificationBell v-if="showAccount" />
@@ -251,7 +276,13 @@ onBeforeUnmount(() => {
       </t-button>
     </div>
 
-    <t-dialog v-model:visible="showCloseDialog" header="关闭提示" :close-btn="true" placement="top">
+    <t-dialog
+      v-model:visible="showCloseDialog"
+      header="关闭提示"
+      :close-btn="true"
+      placement="top"
+      attach="body"
+    >
       <div>您希望如何处理关闭操作？</div>
       <div style="margin-top: 10px">
         <t-checkbox v-model="rememberChoice">记住我的选择，下次不再询问</t-checkbox>
@@ -279,7 +310,7 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 :deep(.n-dropdown-menu) {
-  -webkit-app-region: none;
+  -webkit-app-region: no-drag;
 }
 .title-controls {
   display: flex;
@@ -345,6 +376,39 @@ onBeforeUnmount(() => {
 
     &:hover {
       background-color: var(--titlebar-btn-hover-bg);
+    }
+  }
+
+  .agent-btn {
+    position: relative;
+    color: inherit;
+
+    &:hover {
+      background-color: var(--titlebar-btn-hover-bg, var(--td-bg-color-container-hover));
+    }
+
+    .agent-stream-dot {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--td-brand-color);
+      box-shadow: 0 0 0 2px var(--td-bg-color-container);
+    }
+
+    .agent-upgrade-dot {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #007aff, #bf5af2, #ff6482);
+      box-shadow:
+        0 0 0 2px var(--td-bg-color-container),
+        0 0 8px rgba(0, 122, 255, 0.55);
     }
   }
 

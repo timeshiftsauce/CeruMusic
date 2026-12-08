@@ -1,367 +1,319 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import { storeToRefs } from 'pinia'
-import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
-import AIFloatBallSettings from '@renderer/components/Settings/AIFloatBallSettings.vue'
-import type { AIProvider, AIConfig } from '@renderer/types/userInfo'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useAgentStore } from '@renderer/store/Agent'
+import { openXiaojiangUpgradeGuide } from '@renderer/services/xiaojiangOnboarding'
+import AgentModelConfigPanel from '@renderer/components/AI/AgentModelConfigPanel.vue'
+import AgentSkillsPanel from '@renderer/components/AI/AgentSkillsPanel.vue'
+import AgentToolsPanel from '@renderer/components/AI/AgentToolsPanel.vue'
+import ShButton from '@renderer/components/AI/ui/ShButton.vue'
+import ShSegmented from '@renderer/components/AI/ui/ShSegmented.vue'
+import ShSmoothSize from '@renderer/components/AI/ui/ShSmoothSize.vue'
+import ShSwitch from '@renderer/components/AI/ui/ShSwitch.vue'
+import '@renderer/components/AI/ui/shadcn.scss'
 
-const userStore = LocalUserDetailStore()
-const { userInfo } = storeToRefs(userStore)
+const route = useRoute()
+const router = useRouter()
+const agentStore = useAgentStore()
 
-const providers: Array<{ value: AIProvider; label: string }> = [
-  { value: 'deepseek', label: 'DeepSeek' },
-  { value: 'openai', label: 'OpenAI' },
-  { value: 'siliconflow', label: '硅基流动' },
-  { value: 'custom', label: '自定义' }
+const subTab = ref<'skills' | 'safety'>('skills')
+const subSlideName = ref<'ap-sub-right' | 'ap-sub-left'>('ap-sub-right')
+
+watch(subTab, (next) => {
+  subSlideName.value = next === 'safety' ? 'ap-sub-right' : 'ap-sub-left'
+})
+
+const subTabOptions = [
+  { value: 'skills', label: '习惯与技能' },
+  { value: 'safety', label: '安全保护开关' }
 ]
 
-const defaultConfigs: Record<AIProvider, { baseURL: string; model: string }> = {
-  deepseek: { baseURL: 'https://api.deepseek.com', model: 'deepseek-chat' },
-  openai: { baseURL: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  siliconflow: { baseURL: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V3' },
-  custom: { baseURL: '', model: '' }
-}
-
-// 初始化 aiConfig（兼容旧版 deepseekAPIkey）
-const initAIConfig = (): AIConfig => {
-  const existing = userInfo.value.aiConfig
-  if (existing?.provider) {
-    return { ...existing }
-  }
-  // 兼容旧版配置
-  if (userInfo.value.deepseekAPIkey) {
-    return {
-      provider: 'deepseek',
-      apiKey: userInfo.value.deepseekAPIkey,
-      baseURL: defaultConfigs.deepseek.baseURL,
-      model: defaultConfigs.deepseek.model
-    }
-  }
-  return { provider: 'deepseek', apiKey: '', baseURL: '', model: '' }
-}
-
-const aiConfig = ref<AIConfig>(initAIConfig())
-const isEditing = ref<boolean>(false)
-
-const selectedProvider = computed<AIProvider>({
-  get: () => aiConfig.value.provider || 'deepseek',
-  set: (val: AIProvider) => {
-    aiConfig.value.provider = val
-    const defaults = defaultConfigs[val]
-    aiConfig.value.baseURL = defaults.baseURL
-    aiConfig.value.model = defaults.model
-  }
-})
-
-const isCustom = computed(() => selectedProvider.value === 'custom')
-
-const isConfigured = computed(() => {
-  const cfg = userInfo.value.aiConfig
-  if (!cfg?.apiKey) return false
-  if (cfg.provider === 'custom' && (!cfg.baseURL || !cfg.model)) return false
-  return true
-})
-
-const providerLabel = computed(() => {
-  return providers.find((p) => p.value === userInfo.value.aiConfig?.provider)?.label || '未配置'
-})
-
-const saveConfig = (): void => {
-  const cfg: AIConfig = {
-    provider: aiConfig.value.provider,
-    apiKey: aiConfig.value.apiKey?.trim() || '',
-    baseURL: aiConfig.value.baseURL?.trim() || '',
-    model: aiConfig.value.model?.trim() || ''
-  }
-  userInfo.value.aiConfig = cfg
-  isEditing.value = false
-}
-
-const startEdit = (): void => {
-  aiConfig.value = initAIConfig()
-  isEditing.value = true
-}
-
-const cancelEdit = (): void => {
-  aiConfig.value = initAIConfig()
-  isEditing.value = false
-}
-
-const clearConfig = (): void => {
-  aiConfig.value = { provider: 'deepseek', apiKey: '', baseURL: '', model: '' }
-  userInfo.value.aiConfig = { provider: 'deepseek', apiKey: '', baseURL: '', model: '' }
-  isEditing.value = false
-}
-
-// 监听外部变化
 watch(
-  () => userInfo.value.aiConfig,
-  (newVal) => {
-    if (newVal && !isEditing.value) {
-      aiConfig.value = { ...newVal }
+  () => route.query.section,
+  (sec) => {
+    if (sec === 'ai-tools-manage') {
+      subTab.value = 'safety'
+    } else if (sec === 'ai-skills-manage') {
+      subTab.value = 'skills'
     }
   },
-  { deep: true }
+  { immediate: true }
 )
+
+onMounted(async () => {
+  await agentStore.init(router)
+  void agentStore.refreshSkills()
+  void agentStore.refreshTools()
+})
+
+function openXiaojiang(): void {
+  agentStore.openDrawer('chat', false)
+}
+
+async function toggleAiEnabled(enabled: boolean): Promise<void> {
+  await agentStore.updateConfig({ enabled })
+}
 </script>
 
 <template>
-  <div class="settings-section">
-    <div id="ai-api-config" class="setting-group">
-      <h3>AI 服务配置</h3>
-      <p>配置您的 AI 服务以使用 AI 助手功能</p>
-
-      <div class="api-key-section">
-        <!-- 查看模式 -->
-        <div v-if="!isEditing" class="config-display">
-          <div class="config-item">
-            <span class="config-label">服务商：</span>
-            <span class="config-value">{{ providerLabel }}</span>
-          </div>
-          <div class="config-item">
-            <span class="config-label">API Key：</span>
-            <span class="config-value">{{ isConfigured ? '已配置' : '未配置' }}</span>
-          </div>
-          <div v-if="userInfo.aiConfig?.model" class="config-item">
-            <span class="config-label">模型：</span>
-            <span class="config-value">{{ userInfo.aiConfig.model }}</span>
-          </div>
-          <div class="config-actions">
-            <t-button theme="primary" @click="startEdit">
-              {{ isConfigured ? '编辑' : '配置' }}
-            </t-button>
-            <t-button v-if="isConfigured" theme="danger" @click="clearConfig"> 清空 </t-button>
-          </div>
-        </div>
-
-        <!-- 编辑模式 -->
-        <div v-else class="config-edit">
-          <div class="input-group">
-            <label>服务商：</label>
-            <t-select v-model="selectedProvider" :options="providers" />
-          </div>
-
-          <div class="input-group">
-            <label for="ai-api-key">API Key：</label>
-            <t-input
-              id="ai-api-key"
-              v-model="aiConfig.apiKey"
-              type="password"
-              placeholder="请输入 API Key"
-            />
-          </div>
-
-          <div v-if="isCustom" class="input-group">
-            <label for="ai-base-url">Base URL：</label>
-            <t-input
-              id="ai-base-url"
-              v-model="aiConfig.baseURL"
-              placeholder="https://api.example.com/v1"
-            />
-          </div>
-
-          <div class="input-group">
-            <label for="ai-model">模型：</label>
-            <t-input
-              id="ai-model"
-              v-model="aiConfig.model"
-              :placeholder="defaultConfigs[selectedProvider].model"
-            />
-          </div>
-
-          <div class="input-actions">
-            <t-button theme="primary" @click="saveConfig">保存</t-button>
-            <t-button theme="default" @click="cancelEdit">取消</t-button>
-          </div>
-        </div>
-
-        <div class="api-key-status">
-          <div class="status-indicator">
-            <span :class="['status-dot', isConfigured ? 'configured' : 'not-configured']"></span>
-            <span class="status-text">
-              {{ isConfigured ? 'AI 服务已配置' : 'AI 服务未配置' }}
+  <div class="ap-settings-page">
+    <!-- Hero Banner -->
+    <section class="ap-hero-banner">
+      <div class="hero-left">
+        <div class="siri-orb-lg" aria-hidden="true"></div>
+        <div class="hero-copy">
+          <div class="title-line">
+            <h3>小酱</h3>
+            <span class="ap-status-dot" :class="{ on: agentStore.isConfigured }">
+              {{
+                agentStore.config.enabled === false
+                  ? '已停用 AI 服务'
+                  : agentStore.isConfigured
+                    ? `已就绪 · ${agentStore.currentProviderPreset.label}`
+                    : '待连接密钥'
+              }}
             </span>
           </div>
-        </div>
-
-        <div class="api-key-tips">
-          <h4>使用说明：</h4>
-          <ul>
-            <li>支持 DeepSeek、OpenAI、硅基流动及自定义 OpenAI 兼容接口</li>
-            <li>API Key 将安全存储在本地，不会上传到服务器</li>
-            <li>配置后即可使用 AI 助手功能</li>
-          </ul>
+          <p>
+            点选右上角图标或按 <kbd>Ctrl</kbd> <kbd>J</kbd> 随时呼出，用自然语言搜歌、配歌单、开一起听房间与调音。
+          </p>
         </div>
       </div>
-    </div>
 
-    <div id="ai-floatball" class="setting-group">
-      <h3>AI 浮球设置</h3>
-      <AIFloatBallSettings />
-    </div>
+      <div style="display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ap-text-2); cursor: pointer;">
+          <span>启用 AI</span>
+          <ShSwitch
+            :model-value="agentStore.config.enabled !== false"
+            @update:model-value="toggleAiEnabled"
+          />
+        </label>
+        <ShButton variant="ghost" @click="openXiaojiangUpgradeGuide()">
+          新版特性
+        </ShButton>
+        <ShButton
+          variant="brand"
+          :disabled="agentStore.config.enabled === false"
+          @click="openXiaojiang"
+        >
+          {{ agentStore.isConfigured ? '打开小酱' : '立即唤醒' }}
+        </ShButton>
+      </div>
+    </section>
+
+    <!-- Section 1: Connection & Music Preferences -->
+    <section id="ai-api-config" class="ap-section-block">
+      <div class="section-head">
+        <span class="sec-title">连接与听歌偏好</span>
+      </div>
+      <AgentModelConfigPanel />
+    </section>
+
+    <!-- Section 2: Personal Habits & Safety Switches (TOC-compatible anchors + physical sliding segmented control) -->
+    <section class="ap-section-block">
+      <div id="ai-skills-manage" class="anchor-pin"></div>
+      <div id="ai-tools-manage" class="anchor-pin"></div>
+
+      <div class="section-head with-seg">
+        <span class="sec-title">个性化与安全保护</span>
+        <ShSegmented
+          :model-value="subTab"
+          :options="subTabOptions"
+          size="sm"
+          @update:model-value="(v) => (subTab = v as 'skills' | 'safety')"
+        />
+      </div>
+
+      <ShSmoothSize>
+        <Transition :name="subSlideName" mode="out-in">
+          <div v-if="subTab === 'skills'" key="skills">
+            <AgentSkillsPanel
+              @use-example="
+                (ex) => {
+                  openXiaojiang();
+                  agentStore.sendPrompt(ex)
+                }
+              "
+            />
+          </div>
+          <div v-else key="safety">
+            <AgentToolsPanel />
+          </div>
+        </Transition>
+      </ShSmoothSize>
+    </section>
   </div>
 </template>
 
-<style lang="scss" scoped>
-.settings-section {
-  animation: fadeInUp 0.4s ease-out;
-  animation-fill-mode: both;
+<style scoped lang="scss">
+.ap-settings-page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  font-family: var(--ap-font);
+  animation: apPageIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.setting-group {
-  background: var(--settings-group-bg);
-  border-radius: 0.75rem;
-  padding: 1.5rem;
-  margin-bottom: 1.5rem;
-  border: 1px solid var(--settings-group-border);
-  box-shadow: 0 1px 3px var(--settings-group-shadow);
-  animation: fadeInUp 0.4s ease-out;
-  animation-fill-mode: both;
-
-  &:nth-child(1) {
-    animation-delay: 0.1s;
-  }
-
-  &:nth-child(2) {
-    animation-delay: 0.2s;
-  }
-
-  h3 {
-    margin: 0 0 0.5rem;
-    font-size: 1.125rem;
-    font-weight: 600;
-    color: var(--settings-text-primary);
-  }
-
-  > p {
-    margin: 0 0 1.5rem;
-    color: var(--settings-text-secondary);
-    font-size: 0.875rem;
-  }
-}
-
-.api-key-section {
-  .config-display {
-    margin-bottom: 1rem;
-
-    .config-item {
-      display: flex;
-      align-items: center;
-      margin-bottom: 0.5rem;
-      font-size: 0.875rem;
-
-      .config-label {
-        font-weight: 600;
-        color: var(--settings-text-primary);
-        min-width: 80px;
-      }
-
-      .config-value {
-        color: var(--settings-text-secondary);
-      }
-    }
-
-    .config-actions {
-      display: flex;
-      gap: 0.5rem;
-      margin-top: 1rem;
-    }
-  }
-
-  .config-edit {
-    margin-bottom: 1rem;
-
-    .input-group {
-      margin-bottom: 1rem;
-
-      label {
-        display: block;
-        font-weight: 600;
-        color: var(--settings-text-primary);
-        margin-bottom: 0.5rem;
-        font-size: 0.875rem;
-      }
-
-      .t-input,
-      .t-select {
-        width: 100%;
-      }
-    }
-
-    .input-actions {
-      display: flex;
-      gap: 0.5rem;
-      margin-top: 1rem;
-    }
-  }
-
-  .api-key-status {
-    margin-bottom: 1.5rem;
-
-    .status-indicator {
-      display: flex;
-      align-items: center;
-      gap: 0.5rem;
-
-      .status-dot {
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-
-        &.configured {
-          background-color: var(--td-brand-color-5);
-        }
-
-        &.not-configured {
-          background-color: var(--td-error-color);
-        }
-      }
-
-      .status-text {
-        font-size: 0.875rem;
-        color: var(--settings-text-secondary);
-      }
-    }
-  }
-
-  .api-key-tips {
-    background: var(--settings-api-tips-bg);
-    padding: 1rem;
-    border-radius: 0.5rem;
-    border: 1px solid var(--settings-api-tips-border);
-
-    h4 {
-      color: var(--settings-text-primary);
-      margin: 0 0 0.75rem 0;
-      font-size: 0.875rem;
-      font-weight: 600;
-    }
-
-    ul {
-      margin: 0;
-      padding-left: 1.25rem;
-
-      li {
-        color: var(--settings-text-secondary);
-        font-size: 0.875rem;
-        margin-bottom: 0.5rem;
-
-        &:last-child {
-          margin-bottom: 0;
-        }
-      }
-    }
-  }
-}
-
-@keyframes fadeInUp {
+@keyframes apPageIn {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(8px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+.ap-hero-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--ap-card);
+  box-shadow:
+    inset 0 0 0 0.5px var(--ap-hairline),
+    var(--ap-shadow-card);
+
+  .hero-left {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    flex: 1;
+    min-width: 220px;
+  }
+
+  .siri-orb-lg {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background:
+      radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0) 48%),
+      conic-gradient(from 120deg, #64d2ff, #007aff, #bf5af2, #ff6482, #5ac8fa, #64d2ff);
+    box-shadow:
+      0 6px 18px rgba(0, 122, 255, 0.22),
+      inset 0 1px 6px rgba(255, 255, 255, 0.75);
+  }
+
+  .hero-copy {
+    min-width: 0;
+
+    .title-line {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+
+      h3 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--ap-text);
+      }
+    }
+
+    p {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      line-height: 1.5;
+      color: var(--ap-text-2);
+
+      kbd {
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: var(--ap-fill-soft);
+        box-shadow: inset 0 0 0 0.5px var(--ap-hairline);
+        font-size: 11px;
+        font-family: var(--ap-font);
+        color: var(--ap-text);
+      }
+    }
+  }
+}
+
+.ap-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ap-text-2);
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ap-text-3);
+  }
+
+  &.on {
+    color: var(--ap-success);
+    &::before {
+      background: var(--ap-success);
+    }
+  }
+}
+
+.ap-section-block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .anchor-pin {
+    position: absolute;
+    top: -12px;
+    height: 0;
+    pointer-events: none;
+  }
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+
+  .sec-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ap-text-2);
+    letter-spacing: -0.005em;
+  }
+}
+
+.ap-sub-right-enter-active,
+.ap-sub-left-enter-active {
+  transition:
+    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ap-sub-right-leave-active,
+.ap-sub-left-leave-active {
+  transition:
+    opacity 0.13s ease-in,
+    transform 0.14s ease-in;
+}
+.ap-sub-right-enter-from {
+  opacity: 0;
+  transform: translateX(14px);
+}
+.ap-sub-right-leave-to {
+  opacity: 0;
+  transform: translateX(-10px);
+}
+.ap-sub-left-enter-from {
+  opacity: 0;
+  transform: translateX(-14px);
+}
+.ap-sub-left-leave-to {
+  opacity: 0;
+  transform: translateX(10px);
 }
 </style>

@@ -27,10 +27,11 @@ import { ref, shallowRef, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { PluginVisibleSession } from '@common/pluginDrawer'
 import PluginViewSurface from './PluginViewSurface.vue'
 import type { PlaylistSectionContext } from '@common/pluginPlaylistContext'
+import type { SlotMountContext } from '@common/pluginSlotContext'
 import PluginNativeSurface from './PluginNativeSurface.vue'
 
 import { acquireSlot, recordSlotMount } from '@renderer/services/pluginSlotPolicy'
-const props = defineProps<{ pluginId: string; surfaceId: string; embedded?: boolean; heading?: string; slotName?: string; sectionContext?: PlaylistSectionContext }>()
+const props = defineProps<{ pluginId: string; surfaceId: string; embedded?: boolean; heading?: string; slotName?: string; slotContext?: SlotMountContext; sectionContext?: PlaylistSectionContext }>()
 const session = shallowRef<PluginVisibleSession>()
 const error = ref('')
 const reload = ref(0)
@@ -44,7 +45,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => unsubscribe?.())
 watch(
-  [() => props.pluginId, () => props.surfaceId, () => props.slotName, () => props.sectionContext, reload],
+  [() => props.pluginId, () => props.surfaceId, () => props.slotName, () => props.slotContext, () => props.sectionContext, reload],
   async ([pluginId, surfaceId], _old, onCleanup) => {
     let cancelled = false
     let release: (() => void) | undefined
@@ -68,7 +69,8 @@ watch(
         if (!release) throw Error('插件槽位已暂停或实例数达到上限')
       }
       const section = props.sectionContext && JSON.parse(JSON.stringify(props.sectionContext))
-      mounted = await desktopBridge.api.plugins.mountSurface(String(pluginId), String(surfaceId), props.slotName, section)
+      const slotContext = props.slotContext && JSON.parse(JSON.stringify(props.slotContext))
+      mounted = await desktopBridge.api.plugins.mountSurface(String(pluginId), String(surfaceId), props.slotName, section, undefined, slotContext)
       if (cancelled) {
         closing = close(mounted)
         return

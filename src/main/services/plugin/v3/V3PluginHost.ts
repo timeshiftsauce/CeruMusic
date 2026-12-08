@@ -31,7 +31,7 @@ import { exportShareResolver } from '../shared/shareResolver'
 import { createDispatcher } from '@shiqianjiang/ceru-plugin-core/dispatch'
 import type { ServiceEndpoint } from '@shiqianjiang/ceru-plugin-core/services'
 import { pluginServices } from './serviceRouter'
-import { accountBus,operationBus,routeBus,searchBus,libraryBus,resolveBus,windowBus,lyricBus,downloadBus,sharingBus,linkBus,notificationBus } from '../operations/bus'
+import { accountBus,operationBus,routeBus,searchBus,libraryBus,resolveBus,windowBus,lyricBus,downloadBus,sharingBus,linkBus,notificationBus,invalidatePluginHooks } from '../operations/bus'
 import { isLibraryOperation, isSearchOperation, isLyricOperation, isDownloadOperation } from '@shiqianjiang/ceru-plugin-core/operations'
 import { projectPluginRoute, validatePluginRouteTarget, type PluginRoute } from '@shiqianjiang/ceru-plugin-sdk/navigation'
 
@@ -210,6 +210,11 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
       if (!manifest.uses?.permissions?.some(row=>row.name==='player.intercept')) throw Error('未声明播放拦截权限')
       if (name==='player.resolve') resolveHooks.register(name,priority)
       else playbackHooks.register(name,priority)
+      return null
+    },
+    'hooks.invalidate': async (data: { name?: unknown } = {}) => {
+      if (data.name !== undefined && typeof data.name !== 'string') throw Error('无效的拦截器名称')
+      invalidatePluginHooks(manifest.id, data.name)
       return null
     },
     'hooks.next': async ({token,input}) => playbackHooks.next(token,input),

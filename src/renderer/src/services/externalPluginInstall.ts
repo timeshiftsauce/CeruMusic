@@ -1,6 +1,7 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { h } from 'vue'
-import { DialogPlugin, MessagePlugin, Select } from 'tdesign-vue-next'
+import { DialogPlugin, Select } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { refreshPluginContributions } from './pluginState'
 import { pluginInstallErrorMessage } from './pluginInstallError'
 

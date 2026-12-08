@@ -1,7 +1,7 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { computed, shallowRef } from 'vue'
 import type { AccountSummary,ResourceRef } from '@shiqianjiang/ceru-plugin-sdk'
-import { MessagePlugin } from 'tdesign-vue-next'
+import { MessagePlugin } from '@renderer/plugin/notifications'
 import { activePluginContributions } from './pluginState'
 
 export const pluginAccountItems = computed(() =>

@@ -40,13 +40,9 @@ const currentSourceQualities = computed(() => {
   return selectedSource?.qualitys || []
 })
 const currentProviderOptions = computed(() =>
-  sourcePickerEntries.value.some(
-    (entry) => entry.source === userInfo.value.selectSources && entry.split
-  )
-    ? []
-    : providerImplementations.value
-        .filter((item) => item.providerId === userInfo.value.selectSources)
-        .map((item) => ({ label: item.pluginName, value: item.pluginId }))
+  providerImplementations.value
+    .filter((item) => item.providerId === userInfo.value.selectSources)
+    .map((item) => ({ label: item.pluginName, value: item.pluginId }))
 )
 const currentProviderPlugin = computed({
   get: () => userInfo.value.sourcePluginMap?.[userInfo.value.selectSources || ''] || '',
@@ -162,45 +158,52 @@ const goPlugin = () => {
                 <MusicIcon v-else />
               </span>
               <span class="source-name">{{ source.name }}</span>
-              <CheckIcon v-if="source.selected" class="selected-icon" aria-hidden="true" />
+              <Transition name="src-check-pop">
+                <CheckIcon v-if="source.selected" class="selected-icon" aria-hidden="true" />
+              </Transition>
             </button>
           </SourceDisabledHint>
           <p v-if="!sources.length" class="panel-note">暂无可选择的在线音源。</p>
         </div>
 
-        <div v-if="currentProviderOptions.length > 1" class="panel-setting">
-          <span>平台实现</span>
-          <t-select
-            v-model="currentProviderPlugin"
-            :options="currentProviderOptions"
-            aria-label="平台实现"
-            size="small"
-          />
-        </div>
+        <Transition name="src-fade-slide">
+          <div v-if="currentProviderOptions.length > 1" class="panel-setting">
+            <span>平台实现</span>
+            <t-select
+              v-model="currentProviderPlugin"
+              :options="currentProviderOptions"
+              aria-label="平台实现"
+              size="small"
+            />
+          </div>
+        </Transition>
       </section>
 
       <section id="music-quality" class="source-panel quality-panel">
         <header class="panel-header">
           <div class="panel-title"><h3>默认音质</h3></div>
         </header>
-        <div
-          v-if="currentSourceQualities.length"
-          class="quality-choices"
-          role="group"
-          aria-label="默认音质"
-        >
-          <button
-            v-for="quality in currentSourceQualities"
-            :key="quality"
-            type="button"
-            :class="{ selected: activeQuality === quality }"
-            :aria-pressed="activeQuality === quality"
-            @click="setQuality(quality)"
+        <Transition name="src-fade-slide" mode="out-in">
+          <div
+            v-if="currentSourceQualities.length"
+            :key="userInfo.selectSources || 'default'"
+            class="quality-choices"
+            role="group"
+            aria-label="默认音质"
           >
-            {{ getQualityDisplayName(quality) }}
-          </button>
-        </div>
-        <p v-else class="panel-note">所选音源没有提供可配置的音质。</p>
+            <button
+              v-for="quality in currentSourceQualities"
+              :key="quality"
+              type="button"
+              :class="{ selected: activeQuality === quality }"
+              :aria-pressed="activeQuality === quality"
+              @click="setQuality(quality)"
+            >
+              {{ getQualityDisplayName(quality) }}
+            </button>
+          </div>
+          <p v-else key="empty-quality" class="panel-note">所选音源没有提供可配置的音质。</p>
+        </Transition>
         <div v-if="globalQualityOptions.length" class="panel-setting">
           <span>统一设置所有音源</span>
           <t-select
@@ -310,9 +313,52 @@ const goPlugin = () => {
   color: var(--source-primary);
   cursor: pointer;
   transition:
-    background 150ms ease,
-    border-color 150ms ease,
-    color 150ms ease;
+    background 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    transform 190ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 200ms ease;
+}
+.source-card:hover:not(:disabled),
+.quality-choices button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.source-card:active:not(:disabled),
+.quality-choices button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.src-check-pop-enter-active {
+  transition:
+    opacity 180ms ease,
+    transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.src-check-pop-leave-active {
+  transition:
+    opacity 110ms ease,
+    transform 110ms ease;
+}
+.src-check-pop-enter-from,
+.src-check-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.src-fade-slide-enter-active {
+  transition:
+    opacity 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.src-fade-slide-leave-active {
+  transition:
+    opacity 110ms ease-in,
+    transform 110ms ease-in;
+}
+.src-fade-slide-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.src-fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
 }
 .source-card {
   min-width: 0;

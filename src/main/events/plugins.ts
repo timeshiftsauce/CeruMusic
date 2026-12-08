@@ -24,6 +24,7 @@ import { pluginLog } from '../logger'
 import { assertMainWindowRequest, assertPluginUIRequest } from '../services/plugin/uiBridge'
 import { assertAccountSummary } from '@shiqianjiang/ceru-plugin-sdk'
 import { playlistSectionProps, type PlaylistSectionContext } from '@common/pluginPlaylistContext'
+import { slotMountProps, type SlotMountContext } from '@common/pluginSlotContext'
 import {
   prepareExternalPlugin,
   commitExternalPlugin,
@@ -106,6 +107,7 @@ export default function InitPluginService() {
     }
   })
   ipcMain.handle('plugin:evaluate-page-visibility', async (event,pluginId,entryId,selectedSource,selectedProvider,kind = 'page') => {
+    if (pluginService.isDisposing() || event.sender.isDestroyed()) return null
     assertMainWindowRequest(event,'只有主界面可以判断插件入口')
     if (!['page','provider'].includes(kind) || ![pluginId,entryId].every(value => typeof value === 'string' && value.length <= 256) ||
         ![selectedSource,selectedProvider].every(value => value === null || (typeof value === 'string' && value.length <= 256))) return null
@@ -115,12 +117,25 @@ export default function InitPluginService() {
     const page = entries.find(item => item.id === entryId)
     const predicate = (page?.when as { predicate?: string } | undefined)?.predicate
     if (!predicate || !host.supportsAction(predicate)) return null
-    const result = await host.invokeV2Action(predicate,{[kind === 'provider' ? 'providerId' : 'pageId']:entryId,selectedSource,selectedProvider},AbortSignal.timeout(3000))
-    if (kind === 'provider' && result?.state === 'disabled') {
-      if (result.reason === undefined) return {state:'disabled'}
-      if (typeof result.reason === 'string' && result.reason.length <= 160) return {state:'disabled',reason:result.reason.trim()}
+    const cancel = new AbortController()
+    const abort = () => cancel.abort()
+    event.sender.once('destroyed', abort)
+    event.sender.once('render-process-gone', abort)
+    try {
+      const signal = AbortSignal.any([AbortSignal.timeout(3000), cancel.signal])
+      const result = await host.invokeV2Action(predicate,{[kind === 'provider' ? 'providerId' : 'pageId']:entryId,selectedSource,selectedProvider},signal)
+      if (cancel.signal.aborted || pluginService.isDisposing()) return null
+      if (kind === 'provider' && result?.state === 'disabled') {
+        if (result.reason === undefined) return {state:'disabled'}
+        if (typeof result.reason === 'string' && result.reason.length <= 160) return {state:'disabled',reason:result.reason.trim()}
+      }
+      return typeof result === 'boolean' || result === 'force-show' || result === 'force-hide' ? result : null
+    } catch {
+      return null
+    } finally {
+      event.sender.off('destroyed', abort)
+      event.sender.off('render-process-gone', abort)
     }
-    return typeof result === 'boolean' || result === 'force-show' || result === 'force-hide' ? result : null
   })
   const reportEnvironment = createEnvironmentReporter((name, ...args) => { void pluginService.publishLifecycle(name, ...args) })
   ipcMain.handle('plugin:guard-route', async (event,to,from,owner) => {
@@ -345,6 +360,7 @@ export default function InitPluginService() {
   ipcMain.handle(
     'plugin:publish-host-event',
     async (event, name: string, value: unknown, pluginId?: string) => {
+      if (pluginService.isDisposing() || event.sender.isDestroyed()) return null
       assertMainWindowRequest(event, '只有主界面可以发布插件宿主事件')
       assertHostEventPayloadSize(name, value)
       await pluginService.publishHostEvent(name, value, pluginId)
@@ -438,6 +454,7 @@ export default function InitPluginService() {
       enabled: p.enabled,
       requestedEnabled: p.requestedEnabled,
       order: p.order,
+      enabledOrder: p.enabledOrder,
       providerMethods: p.providerMethods,
       providerIconUrls: p.providerIconUrls,
       sidebarIconUrls: p.sidebarIconUrls,
@@ -503,18 +520,48 @@ export default function InitPluginService() {
     if (!host || host.isDisabled()) throw new Error('插件已停止')
     return host.invokeDrawer(surfaceId, sessionId, index, values)
   })
-  ipcMain.handle('plugin:mount-surface', (event, pluginId, surfaceId, slot?: string, section?: PlaylistSectionContext, region?: string) => {
-    const lyric = desktopLyricRequester(event)
-    if (!lyric) assertPluginUIRequest(event)
-    else if (region !== 'desktopLyric' || section !== undefined || slot !== undefined) throw Error('桌面歌词窗口不能挂载其他区域')
-    const host = pluginService.getPluginById(pluginId)
-    if (!host || host.isDisabled()) throw new Error('插件未运行')
-    if ((slot !== undefined || region !== undefined) && configManager.get('settings.pluginStrictMode',false)) throw Error('插件槽位或区域未启用')
-    if ([section, slot, region].filter(value => value !== undefined).length > 1) throw Error('无效的插件挂载位置')
-    const props = section === undefined ? {} : playlistSectionProps(host.getDescriptor(), surfaceId, section)
-    const mount = () => host.mountSurface(surfaceId, props, false, slot, region)
-    return lyric ? lyric.mount(mount) : mount()
-  })
+  ipcMain.handle(
+    'plugin:mount-surface',
+    (
+      event,
+      pluginId,
+      surfaceId,
+      slot?: string,
+      section?: PlaylistSectionContext,
+      region?: string,
+      slotContext?: SlotMountContext
+    ) => {
+      const lyric = desktopLyricRequester(event)
+      if (!lyric) assertPluginUIRequest(event)
+      else if (
+        region !== 'desktopLyric' ||
+        section !== undefined ||
+        slot !== undefined ||
+        slotContext !== undefined
+      )
+        throw Error('桌面歌词窗口不能挂载其他区域')
+      const host = pluginService.getPluginById(pluginId)
+      if (!host || host.isDisabled()) throw new Error('插件未运行')
+      if (
+        (slot !== undefined || region !== undefined) &&
+        configManager.get('settings.pluginStrictMode', false)
+      )
+        throw Error('插件槽位或区域未启用')
+      if ([section, slot, region].filter((value) => value !== undefined).length > 1)
+        throw Error('无效的插件挂载位置')
+      if (slotContext !== undefined && slot === undefined)
+        throw Error('未指定槽位时不能传递槽位上下文')
+      const descriptor = host.getDescriptor()
+      const props =
+        section !== undefined
+          ? playlistSectionProps(descriptor, surfaceId, section)
+          : slot !== undefined
+            ? slotMountProps(descriptor, surfaceId, slot, slotContext)
+            : {}
+      const mount = () => host.mountSurface(surfaceId, props, false, slot, region)
+      return lyric ? lyric.mount(mount) : mount()
+    }
+  )
   ipcMain.handle('plugin:surface-ready', (event, pluginId, surfaceId, sessionId) => {
     if (!desktopLyricRequester(event)?.owns(pluginId,surfaceId,sessionId)) assertPluginUIRequest(event)
     const host = pluginService.getPluginById(pluginId)

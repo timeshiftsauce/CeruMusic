@@ -45,9 +45,9 @@ export function checkPackagedFiles(target) {
   assert.ok(!manifest.devDependencies, 'Development dependencies leaked into packaged manifest')
   assert.ok(!manifest.scripts, 'Development scripts leaked into packaged manifest')
   for (const [name, expected] of [
-    ['@shiqianjiang/ceru-plugin-core', '3.1.0'],
-    ['@shiqianjiang/ceru-plugin-issuer', '3.1.0'],
-    ['@shiqianjiang/ceru-plugin-sdk', '3.1.0'],
+    ['@shiqianjiang/ceru-plugin-core', '3.2.0'],
+    ['@shiqianjiang/ceru-plugin-issuer', '3.2.0'],
+    ['@shiqianjiang/ceru-plugin-sdk', '3.2.0'],
     ['ceru-plugin-core-v2', '0.3.16'],
     ['ceru-plugin-issuer-v2', '0.3.16'],
     ['ceru-plugin-sdk-v2', '0.3.16']

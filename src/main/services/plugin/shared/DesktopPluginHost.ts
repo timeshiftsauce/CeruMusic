@@ -15,6 +15,8 @@ import { readAccounts } from '../accounts/connections'
 import { createHash, randomUUID } from 'crypto'
 import type { prepareV2 } from '../v2/V2PluginHost'
 import type { prepareV3 } from '../v3/V3PluginHost'
+import type { ResolvedPluginAiSkill, ResolvedPluginAiTool } from '@shiqianjiang/ceru-plugin-core'
+import { validateFavoriteTarget as assertFavoriteTarget } from '@shiqianjiang/ceru-plugin-core/contract'
 import type { Logger } from './runtime'
 import { PluginPermissions, canonical } from './permissions'
 import { getAppDirPath } from '../../../utils/path'
@@ -46,6 +48,12 @@ import { pluginMedia } from '../media/mediaProtocol'
 import { HostServices } from '../hostServices'
 import { notificationBus } from '../operations/bus'
 import { SurfaceCapacity } from './surfaceCapacity'
+import {
+  getPluginAiStatus,
+  runPluginAiChat,
+  runPluginAiGenerate,
+  runPluginAiGenerateJson
+} from '../../agent/PluginAiService'
 
 type Prepare = typeof prepareV2 | typeof prepareV3
 type Runtime = ReturnType<Prepare>
@@ -69,11 +77,11 @@ const SERVICE_CAPABILITIES = {
     permissionGroups: ['playbackRead', 'playbackControl']
   },
   queue: {
-    methods: ['get', 'append', 'replace', 'remove', 'reorder'],
+    methods: ['get', 'append', 'replace', 'remove', 'reorder', 'clear'],
     permissionGroups: ['playbackRead', 'playbackControl']
   },
   favorites: {
-    methods: ['contains', 'add', 'remove'],
+    methods: ['contains', 'isLiked', 'getCurrent', 'list', 'add', 'remove', 'toggle'],
     permissionGroups: ['libraryRead', 'libraryManage']
   },
   history: { methods: ['list'], permissionGroups: ['playbackRead'] },
@@ -105,7 +113,21 @@ const SERVICE_CAPABILITIES = {
     permissionGroups: ['roomsRead', 'roomsControl']
   },
   devices: { methods: ['list', 'select', 'refreshDlna', 'disconnectDlna'], permissionGroups: ['devices'] },
-  ai: { methods: ['generate'], permissionGroups: ['ai'] },
+  ai: {
+    methods: [
+      'getStatus',
+      'generate',
+      'chat',
+      'generateJson',
+      'promptInput',
+      'askQuestions',
+      'pickOption',
+      'openCopilot',
+      'openSettings',
+      'askDialog'
+    ],
+    permissionGroups: ['ai']
+  },
   tasks: { methods: ['schedule', 'cancel'], permissionGroups: ['background'] }
 } as const
 
@@ -113,7 +135,8 @@ const V3_STATE_PERMISSIONS = new Map([
   ['player.progress', 'player.read'],
   ['track.started', 'player.read'],
   ['track.finished', 'player.read'],
-  ['route.changed', 'route.read']
+  ['route.changed', 'route.read'],
+  ['favorites.changed', 'library.read']
 ])
 
 const HOST_EVENTS = new Set([
@@ -129,6 +152,7 @@ const HOST_EVENTS = new Set([
   'theme.changed',
   'rooms.changed',
   'devices.changed',
+  'ai.changed',
   'permissions.changed'
 ])
 
@@ -185,6 +209,7 @@ export default class DesktopPluginHost {
   private requests = new Map<string, Set<AbortController>>()
   private providerMethods = new Map<string, Set<string>>()
   private actionIds = new Set<string>()
+  private aiToolIds = new Set<string>()
   private disposed = false
   private storage?: PluginStorage
   private effectiveConfig: Readonly<Record<string, any>> = {}
@@ -504,6 +529,14 @@ export default class DesktopPluginHost {
                 this.sandbox!.invoke('action', data.id, '', [input], operation.signal, operation.id)
               )
             )
+          } else if (data.kind === 'ai-tool' && context.aiTools) {
+            this.aiToolIds.add(data.id)
+            this.registrations.set(
+              key,
+              context.aiTools.register(data.id, (input, operation) =>
+                this.sandbox!.invoke('ai-tool', data.id, '', [input], operation.signal, operation.id)
+              )
+            )
           } else if (data.kind === 'playlist-importer')
             this.registrations.set(
               key,
@@ -551,6 +584,7 @@ export default class DesktopPluginHost {
           this.registrations.delete(data.kind + ':' + data.id)
           if (data.kind === 'provider') this.providerMethods.delete(data.id)
           if (data.kind === 'action') this.actionIds.delete(data.id)
+          if (data.kind === 'ai-tool') this.aiToolIds.delete(data.id)
         } else this.event(type, data)
       }
       await runtime.start()
@@ -708,6 +742,33 @@ export default class DesktopPluginHost {
   getActionIds() {
     return [...this.actionIds]
   }
+  getAiToolIds() {
+    return [...this.aiToolIds]
+  }
+  listActiveAiTools(): ResolvedPluginAiTool[] {
+    if (this.disposed || !this.core || !('listAiTools' in this.core)) return []
+    try {
+      return this.core.listAiTools()
+    } catch (error) {
+      this.logger.warn(
+        '[AI] 读取插件 AI 工具声明失败:',
+        error instanceof Error ? error.message : String(error)
+      )
+      return []
+    }
+  }
+  getAiSkills(): ResolvedPluginAiSkill[] {
+    if (this.disposed || !this.core || !('readAiSkills' in this.core)) return []
+    try {
+      return this.core.readAiSkills()
+    } catch (error) {
+      this.logger.warn(
+        '[AI] 读取插件 AI 技能失败:',
+        error instanceof Error ? error.message : String(error)
+      )
+      return []
+    }
+  }
   getRegistrationInfo() {
     const snapshot = this.core?.snapshot()
     // Expose registration identities only. Never forward the private config/manifest snapshot.
@@ -778,6 +839,15 @@ export default class DesktopPluginHost {
   async invokeV2Action(id: string, input: any = {}, signal?: AbortSignal): Promise<any> {
     return this.traced(id, (operation) =>
       this.core!.invokeAction(id, input, { ...operation, signal: signal ?? operation.signal })
+    )
+  }
+  async invokeAiTool(id: string, input: any = {}, signal?: AbortSignal): Promise<any> {
+    if (!this.core || !('invokeAiTool' in this.core)) {
+      throw new Error('当前插件运行时不支持具名 AI 工具调用')
+    }
+    const core = this.core
+    return this.traced(`ai:${id}`, (operation) =>
+      core.invokeAiTool(id, input, { ...operation, signal: signal ?? operation.signal })
     )
   }
   async invokeV2Importer(id: string, input: any): Promise<any> {
@@ -1099,8 +1169,16 @@ export default class DesktopPluginHost {
         service,
         version: '1.0.0',
         available: true,
-        methods: service === 'devices' && this.runtime?.descriptor.runtime !== 3
-          ? ['list', 'select'] : [...capability.methods],
+        methods:
+          service === 'devices' && this.runtime?.descriptor.runtime !== 3
+            ? ['list', 'select']
+            : service === 'favorites' && this.runtime?.descriptor.runtime !== 3
+              ? ['contains', 'add', 'remove']
+              : service === 'queue' && this.runtime?.descriptor.runtime !== 3
+                ? ['get', 'append', 'replace', 'remove', 'reorder']
+                : service === 'ai' && this.runtime?.descriptor.runtime !== 3
+                  ? ['generate']
+                  : [...capability.methods],
         permissionGroups: [...capability.permissionGroups]
       }))
       if (method.endsWith('.list')) return entries
@@ -1153,14 +1231,36 @@ export default class DesktopPluginHost {
       )
         throw new Error('插件只能操作自己声明的资源')
     }
+    const authorizeV3TrackTarget = (target: unknown) => {
+      const v3Manifest = this.runtime!.manifest as import('@shiqianjiang/ceru-plugin-sdk').PluginManifest
+      assertFavoriteTarget(target, v3Manifest)
+      if (target && typeof target === 'object' && !Array.isArray(target)) {
+        const record = target as Record<string, any>
+        const rawRef =
+          record.ref && typeof record.ref === 'object' && !Array.isArray(record.ref)
+            ? (record.ref as Record<string, any>)
+            : record
+        if (rawRef.kind === undefined) rawRef.kind = 'track'
+        if (rawRef.providerId === undefined && typeof rawRef.source === 'string') {
+          rawRef.providerId = rawRef.source
+        }
+        if (rawRef.connectionId === undefined && rawRef.pluginId === undefined && !rawRef.scope) {
+          rawRef.scope = 'provider'
+        }
+      }
+    }
     if (method.startsWith('services.player.') || method.startsWith('services.queue.')) {
+      const isV3 = this.getDescriptor().runtime === 3
+      if (!isV3 && method === 'services.queue.clear') {
+        throw new Error('此队列接口仅支持 v3 插件')
+      }
       const read = method === 'services.player.getState' || method === 'services.queue.get'
       const callIndex =
         method === 'services.player.play'
           ? 1
           : method === 'services.queue.reorder'
             ? 2
-            : ['getState', 'pause', 'next', 'previous', 'get'].some((name) =>
+            : ['getState', 'pause', 'next', 'previous', 'get', 'clear'].some((name) =>
                   method.endsWith('.' + name)
                 )
               ? 0
@@ -1171,27 +1271,66 @@ export default class DesktopPluginHost {
       )
       if (method === 'services.queue.replace' || method === 'services.queue.append') {
         assertContentPage({ items: data.args?.[0] })
-        for (const item of data.args[0]) ownedRef(item.ref, 'track')
-      } else if (method === 'services.player.play' && data.args?.[0] != null)
-        ownedRef(data.args[0], 'track')
-      else if (method === 'services.queue.remove' || method === 'services.queue.reorder')
-        for (const ref of data.args?.[0] ?? []) ownedRef(ref, 'track')
+        for (const item of data.args[0]) {
+          if (isV3) authorizeV3TrackTarget(item)
+          else ownedRef(item.ref, 'track')
+        }
+      } else if (method === 'services.player.play' && data.args?.[0] != null) {
+        if (isV3) {
+          authorizeV3TrackTarget(data.args[0])
+          data = { ...data, args: [this.services.hydrateTrackTarget(data.args[0]), data.args[1]] }
+        } else {
+          ownedRef(data.args[0], 'track')
+        }
+      } else if (method === 'services.queue.remove' || method === 'services.queue.reorder') {
+        for (const ref of data.args?.[0] ?? []) {
+          if (isV3) authorizeV3TrackTarget(ref)
+          else ownedRef(ref, 'track')
+        }
+      }
       return this.services.forward(method, data)
     }
     if (method.startsWith('services.favorites.')) {
-      const write = !method.endsWith('.contains')
+      const isV3 = this.getDescriptor().runtime === 3
+      const name = method.slice('services.favorites.'.length)
+      if (!isV3 && !['contains', 'add', 'remove'].includes(name)) {
+        throw new Error('此收藏接口仅支持 v3 插件')
+      }
+      const write = name === 'add' || name === 'remove' || name === 'toggle'
+      const callIndex = name === 'getCurrent' ? 0 : 1
       const lifetime = this.services.accessSignal(signal)
       await this.permissions.authorize(
-        data.args?.[1]?.permissionKey,
+        data.args?.[callIndex]?.permissionKey,
         write ? 'library.write' : 'library.read'
       )
-      for (const ref of data.args?.[0] ?? []) ownedRef(ref, 'track')
-      if (write && this.getDescriptor().runtime === 3) {
-        if (!Array.isArray(data.args?.[0])) throw Error('无效的收藏歌曲列表')
+      if (isV3) {
+        const v3Manifest = this.runtime!.manifest as import('@shiqianjiang/ceru-plugin-sdk').PluginManifest
+        if (name === 'isLiked') {
+          assertFavoriteTarget(data.args?.[0], v3Manifest)
+        } else if (name === 'toggle') {
+          if (data.args?.[0] != null) assertFavoriteTarget(data.args[0], v3Manifest)
+        } else if (name === 'contains' || name === 'add' || name === 'remove') {
+          const maxItems = name === 'contains' ? 500 : 200
+          if (!Array.isArray(data.args?.[0]) || data.args[0].length > maxItems) {
+            throw new Error('无效的收藏歌曲列表')
+          }
+          for (const item of data.args[0]) assertFavoriteTarget(item, v3Manifest)
+        }
+      } else {
+        for (const ref of data.args?.[0] ?? []) ownedRef(ref, 'track')
+      }
+      if (name === 'toggle' && isV3) {
+        return this.services.toggleFavorite(
+          this.getDescriptor().id,
+          data.args?.[0],
+          lifetime
+        )
+      }
+      if (write && isV3) {
         return this.services.namedFavorites(
           this.getDescriptor().id,
           data.args[0],
-          method.endsWith('.add'),
+          name === 'add',
           lifetime
         )
       }
@@ -1216,15 +1355,34 @@ export default class DesktopPluginHost {
           request.tracks.length > 100
         )
           throw new Error('一次只能创建 1 到 100 个下载任务')
-        for (const ref of request.tracks) ownedRef(ref, 'track')
-        data.args[0] = {
-          tracks: request.tracks,
-          ...(typeof request.quality === 'string' ? { quality: request.quality } : {}),
-          ...(request.directory
-            ? {
-                internalDirectoryPath: this.services.fileEntry(request.directory, 'directory').path
-              }
-            : {})
+        const isV3 = this.getDescriptor().runtime === 3
+        const hydratedTracks: unknown[] = []
+        for (const item of request.tracks) {
+          if (isV3) {
+            authorizeV3TrackTarget(item)
+            hydratedTracks.push(this.services.hydrateTrackTarget(item))
+          } else {
+            ownedRef(item, 'track')
+            hydratedTracks.push(item)
+          }
+        }
+        data = {
+          ...data,
+          args: [
+            {
+              tracks: hydratedTracks,
+              ...(typeof request.quality === 'string' && request.quality
+                ? { quality: request.quality }
+                : {}),
+              ...(request.directory
+                ? {
+                    internalDirectoryPath: this.services.fileEntry(request.directory, 'directory')
+                      .path
+                  }
+                : {})
+            },
+            data.args?.[1]
+          ]
         }
       }
       return this.services.forward(method, data)
@@ -1242,7 +1400,11 @@ export default class DesktopPluginHost {
     }
     if (method === 'services.clipboard.writeText') {
       await this.permissions.authorize(data.args?.[1]?.permissionKey, 'clipboard.write')
-      return this.services.writeClipboard(String(data.args?.[0] ?? ''))
+      const text = String(data.args?.[0] ?? '')
+      if (Buffer.byteLength(text, 'utf8') > 1024 * 1024) {
+        throw new Error('剪贴板写入内容超过 1 MiB 限制')
+      }
+      return this.services.writeClipboard(text)
     }
     if (method.startsWith('services.localMusic.')) {
       const name = method.slice('services.localMusic.'.length)
@@ -1279,7 +1441,10 @@ export default class DesktopPluginHost {
           data.args?.[1]?.permissionKey,
           method === 'services.sharing.revoke' ? 'sharing.revoke' : 'sharing.publish'
         )
-      if (method === 'services.sharing.create') ownedRef(data.args?.[0]?.track, 'track')
+      if (method === 'services.sharing.create') {
+        if (this.getDescriptor().runtime === 3) authorizeV3TrackTarget(data.args?.[0]?.track)
+        else ownedRef(data.args?.[0]?.track, 'track')
+      }
       return this.services.handleSharingService(
         method,
         data.args ?? [],
@@ -1297,7 +1462,14 @@ export default class DesktopPluginHost {
         data.args?.[name === 'getState' || name === 'leave' ? 0 : 1]?.permissionKey,
         name === 'getState' ? 'rooms.read' : 'rooms.control'
       )
-      if (name === 'requestTrack') ownedRef(data.args?.[0], 'track')
+      if (name === 'requestTrack') {
+        if (this.getDescriptor().runtime === 3) {
+          authorizeV3TrackTarget(data.args?.[0])
+          data = { ...data, args: [this.services.hydrateTrackTarget(data.args[0]), data.args?.[1]] }
+        } else {
+          ownedRef(data.args?.[0], 'track')
+        }
+      }
       return this.services.forward(method, data)
     }
     if (method.startsWith('services.devices.')) {
@@ -1310,9 +1482,62 @@ export default class DesktopPluginHost {
       )
       return this.services.forward(method, data)
     }
-    if (method === 'services.ai.generate') {
+    if (method.startsWith('services.ai.')) {
+      const isV3 = this.getDescriptor().runtime === 3
+      const name = method.slice('services.ai.'.length)
+      if (!isV3 && name !== 'generate') {
+        throw new Error('此 AI 接口仅支持 v3 插件')
+      }
+      const lifetime = this.services.accessSignal(signal)
+      if (name === 'getStatus') {
+        return getPluginAiStatus()
+      }
+      if (name === 'openSettings') {
+        await callPluginUI(this.pluginId!, 'services.ai.openSettings', {}, lifetime)
+        return null
+      }
+      if (name === 'promptInput' || name === 'askQuestions' || name === 'pickOption') {
+        return callPluginUI(
+          this.pluginId!,
+          method,
+          {
+            ...(data.args?.[0] ?? {}),
+            pluginName: this.getPluginInfo().name
+          },
+          lifetime
+        )
+      }
       await this.permissions.authorize(data.args?.[1]?.permissionKey, 'ai.use')
-      return this.services.forward(method, data)
+      if (name === 'generate') {
+        const res = await runPluginAiGenerate(data.args?.[0] ?? {}, lifetime)
+        return isV3 ? res : { text: res.text }
+      }
+      if (name === 'chat') {
+        return runPluginAiChat(data.args?.[0] ?? {}, lifetime)
+      }
+      if (name === 'generateJson') {
+        return runPluginAiGenerateJson(data.args?.[0] ?? {}, lifetime)
+      }
+      if (name === 'openCopilot') {
+        return callPluginUI(
+          this.pluginId!,
+          'services.ai.openCopilot',
+          data.args?.[0] ?? {},
+          lifetime
+        )
+      }
+      if (name === 'askDialog') {
+        return callPluginUI(
+          this.pluginId!,
+          'services.ai.askDialog',
+          {
+            ...(data.args?.[0] ?? {}),
+            pluginName: this.getPluginInfo().name
+          },
+          lifetime
+        )
+      }
+      throw new Error('未知的宿主 AI 服务方法: ' + name)
     }
     if (method.startsWith('services.tasks.')) {
       await this.permissions.authorize(data.args?.[1]?.permissionKey, 'background.run')
@@ -1671,7 +1896,11 @@ export default class DesktopPluginHost {
   async publishHostEvent(event: string, value: unknown): Promise<void> {
     if (!HOST_EVENTS.has(event)) throw new Error('不支持的插件宿主事件')
     if (!this.sandbox || this.disposed) return
-    if (event === 'entries.selectionChanged' && this.runtime?.descriptor.runtime !== 3) return
+    if (
+      (event === 'entries.selectionChanged' || event === 'ai.changed') &&
+      this.runtime?.descriptor.runtime !== 3
+    )
+      return
     const permission = V3_STATE_PERMISSIONS.get(event)
     if (
       permission &&
@@ -1682,7 +1911,10 @@ export default class DesktopPluginHost {
     )
       return
     let eventValue = value
-    if (event === 'account.changed') {
+    if (event === 'ai.changed') {
+      // Never trust external payload for ai.changed — always compute clean, secret-free status from AgentStore
+      eventValue = getPluginAiStatus()
+    } else if (event === 'account.changed') {
       const account = value as {
         loggedIn?: boolean
         subject?: string
@@ -1767,6 +1999,8 @@ export default class DesktopPluginHost {
       }
       const show = async (value: typeof input) => {
         await callPluginUI(this.pluginId!, 'ui.toast', {
+          title: value.title,
+          body: value.body,
           message: value.title ? value.title + '：' + value.body : value.body,
           level: value.level
         })
@@ -1924,7 +2158,7 @@ export default class DesktopPluginHost {
       (runtime.descriptor.runtime !== 3 || view.kind !== 'component' || !slot || overlay)
     )
       throw Error('插件槽位未启用')
-    const mountProps = slot ? { slot } : props
+    const mountProps = slot ? { ...props, slot } : props
     const release = this.surfaceCapacity.reserve(slot)
     try {
       const sessionId = randomUUID()

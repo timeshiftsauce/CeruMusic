@@ -116,6 +116,7 @@ export default defineConfig(({ command }) => ({
   },
   preload: {
     build: {
+      // Sandboxed preload has Electron's restricted require. Bundle its JS helper.
       externalizeDeps: { exclude: ['@electron-toolkit/preload'] },
       rollupOptions: { input: { index: resolve('src/preload/index.ts'), guest: resolve('src/preload/guest.ts') } }
     },
@@ -126,10 +127,7 @@ export default defineConfig(({ command }) => ({
     }
   },
   renderer: {
-    // Local runtime packages can change without a version bump during development.
-    // Keep their ESM live so Vite does not retain a previous vendor archive.
     optimizeDeps: {
-      exclude: ['@shiqianjiang/ceru-plugin-sdk', '@shiqianjiang/ceru-plugin-core/component-runtime'],
       include: ['@applemusic-like-lyrics/core', '@applemusic-like-lyrics/vue', 'qrcode']
     },
     build: {
@@ -228,7 +226,8 @@ export default defineConfig(({ command }) => ({
         imports: [
           'vue',
           {
-            'naive-ui': ['useDialog', 'useMessage', 'useNotification', 'useLoadingBar']
+            'naive-ui': ['useDialog', 'useMessage', 'useNotification', 'useLoadingBar'],
+            '@renderer/plugin/notifications': ['MessagePlugin', 'NotifyPlugin']
           }
         ],
         dts: command === 'serve'

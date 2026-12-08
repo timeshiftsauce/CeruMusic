@@ -110,7 +110,7 @@ export function sendPluginNotice(noticeData: PluginNoticeData, pluginName?: stri
     // console.log(`[CeruMusic] 插件通知: ${noticeData.type}`, noticeData.data)
 
     // 获取主窗口实例
-    if (!mainWindow) {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) {
       console.warn('[CeruMusic] 未找到主窗口，无法发送通知')
       return
     }

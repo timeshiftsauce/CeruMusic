@@ -22,31 +22,86 @@ import {
   isSystemCaTrustSupported,
   TRUST_SYSTEM_CA_KEY
 } from '../services/systemCaTrust'
+import { windowBus } from '../services/plugin/operations/bus'
+import {
+  hideWindowToTraySafely,
+  resolveNativeWindowCloseAction,
+  showOrRecreateMainWindow
+} from '../windows/mainWindowLifecycle'
+
+let globalEventServicesBound = false
+let currentMainWindow: BrowserWindow | null = null
+let isAppQuitting = false
+let psbId: number | null = null
 
 export default function InitEventServices(mainWindow: BrowserWindow) {
+  currentMainWindow = mainWindow
   registerKaraoke(mainWindow)
   InitPluginService()
-  InitShareService()
   aiEvents(mainWindow)
-  initFontEvents()
-  // initLocalMusicEvents()
-  initDlnaService()
-  basisEvent(mainWindow)
+  if (!globalEventServicesBound) {
+    InitShareService()
+    initFontEvents()
+    initDlnaService()
+    bindGlobalBasisIpc()
+    globalEventServicesBound = true
+  }
+  bindMainWindowCloseGuard(mainWindow)
 }
 
-function basisEvent(mainWindow: BrowserWindow) {
-  let psbId: number | null = null
-  // 复用主进程创建的托盘
+function bindMainWindowCloseGuard(mainWindow: BrowserWindow) {
+  mainWindow.on('close', (event) => {
+    const closeToTray = configManager.get<boolean>('closeToTray', true)
+    const rendererReady =
+      !mainWindow.isDestroyed() &&
+      !mainWindow.webContents.isDestroyed() &&
+      !mainWindow.webContents.isLoadingMainFrame()
+    const action = resolveNativeWindowCloseAction({
+      quitting: isAppQuitting,
+      closeToTray,
+      hasPluginWindowCloseHook: windowBus.names().includes('window.close'),
+      rendererReady
+    })
+
+    if (action === 'delegate-plugin-hook') {
+      event.preventDefault()
+      mainWindow.webContents.send('window-close-requested')
+      return
+    }
+    if (action === 'hide-to-tray') {
+      // 拦截任务栏右键「关闭窗口」、任务栏缩略图 × 等原生 WM_CLOSE，防止销毁主窗口导致托盘无法唤醒
+      event.preventDefault()
+      hideWindowToTraySafely(mainWindow)
+      return
+    }
+    if (action === 'request-app-quit') {
+      event.preventDefault()
+      app.quit()
+      return
+    }
+
+    const lyricWin = lyricWindow.getWin()
+    if (lyricWin && !lyricWin.isDestroyed()) {
+      lyricWin.close()
+    }
+  })
+}
+
+function bindGlobalBasisIpc() {
   let tray: any = (global as any).__ceru_tray__ || null
+
+  app.on('before-quit', () => {
+    isAppQuitting = true
+  })
+
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
-  // app.whenReady().then(() => {
-  //   mainWindow.webContents.openDevTools();
-  // });
+
   // 窗口控制 IPC 处理
   ipcMain.on('window-minimize', () => {
-    mainWindow.minimize()
+    if (!currentMainWindow || currentMainWindow.isDestroyed()) return
+    currentMainWindow.minimize()
   })
 
   ipcMain.on('window-maximize', () => {
@@ -54,64 +109,33 @@ function basisEvent(mainWindow: BrowserWindow) {
     ipcMain.emit('app-maximize-internal')
   })
 
-  let quitting = false
-  const markQuitting = () => { quitting = true }
-  app.on('before-quit', markQuitting)
-  mainWindow.once('closed', () => app.removeListener('before-quit', markQuitting))
-
   ipcMain.on('window-close', () => app.quit())
-  mainWindow.on('close', (event) => {
-    const closeToTray = configManager.get<boolean>('closeToTray', true)
-    if (!quitting && process.platform === 'linux' && closeToTray) {
-      event.preventDefault()
-      mainWindow.hide()
-      return
-    }
-    if (!quitting && !closeToTray) {
-      event.preventDefault()
-      app.quit()
-      return
-    }
-    lyricWindow.getWin()?.close()
-  })
 
   // Mini 模式 IPC 处理 - 最小化到系统托盘
   ipcMain.on('window-mini-mode', (_, isMini) => {
-    if (mainWindow) {
-      if (isMini) {
-        // 进入 Mini 模式：隐藏窗口到系统托盘
-        mainWindow.hide()
-        // 显示托盘通知（可选）
-        tray = (global as any).__ceru_tray__ || tray
-        if (tray && tray.displayBalloon) {
-          tray.displayBalloon({
-            title: '澜音 Music',
-            content: '已最小化到系统托盘啦，点击托盘图标可重新打开~'
-          })
-        }
-      } else {
-        // 退出 Mini 模式：显示窗口
-        mainWindow.show()
-        mainWindow.focus()
+    if (!currentMainWindow || currentMainWindow.isDestroyed()) return
+    if (isMini) {
+      // 进入 Mini 模式：隐藏窗口到系统托盘
+      hideWindowToTraySafely(currentMainWindow)
+      tray = (global as any).__ceru_tray__ || tray
+      if (tray && tray.displayBalloon) {
+        tray.displayBalloon({
+          title: '澜音 Music',
+          content: '已最小化到系统托盘啦，点击托盘图标可重新打开~'
+        })
       }
+    } else {
+      // 退出 Mini 模式：显示窗口
+      showOrRecreateMainWindow(currentMainWindow, () => {})
     }
   })
 
   /**
    * 把主窗口拉到前台
-   *
-   * 用途:渲染端的系统通知(一起听新消息等)被用户点击后,需要把窗口拉前台。
-   * 单走 renderer 的 window.focus() 在多数场景下不够:
-   *   - 窗口被托盘 hide 了 → focus 无效,要先 show
-   *   - 窗口最小化了 → focus 不会还原,要先 restore
-   *   - 窗口被其它应用盖住了 → focus 在 Windows 上有 SetForegroundWindow 限制,
-   *     主进程调 BrowserWindow.focus 系统级权重更高
    */
   ipcMain.on('window-show', () => {
-    if (!mainWindow) return
-    if (!mainWindow.isVisible()) mainWindow.show()
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.focus()
+    if (!currentMainWindow || currentMainWindow.isDestroyed()) return
+    showOrRecreateMainWindow(currentMainWindow, () => {})
   })
 
   // 全屏模式 IPC：转发到 main/index.ts 的原生全屏 toggle

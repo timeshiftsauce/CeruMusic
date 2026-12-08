@@ -440,6 +440,51 @@ export class MusicCacheService {
   }
 
   /**
+   * 只读探测某首歌曲在本地缓存中的命中状态（不递增 hits 或刷新 LRU 时间戳，专供播放链路诊断使用）。
+   */
+  inspectSongCache(song: {
+    pluginResource?: any
+    songmid?: string | number
+    hash?: string
+    name?: string
+    singer?: string
+    source?: string
+  } | null | undefined): {
+    cacheable: boolean
+    audioCached: boolean
+    cachedQuality?: string
+    cachedSizeFormatted?: string
+    cachedExtension?: string
+    hits?: number
+    coverCached: boolean
+    lyricCached: boolean
+  } {
+    if (!song || !this.isCacheable(song)) {
+      return {
+        cacheable: false,
+        audioCached: false,
+        coverCached: false,
+        lyricCached: false
+      }
+    }
+    const rawKey = this.songCacheKey(song)
+    const hashedKey = this.generateCacheKey(rawKey)
+    const audioEntry = this.cacheIndex.get(hashedKey)
+    const coverEntry = this.coverFileIndex.get(coverId(rawKey))
+    const lyricRaw = this.readLyricByKey(rawKey)
+    return {
+      cacheable: true,
+      audioCached: Boolean(audioEntry),
+      ...(audioEntry?.quality ? { cachedQuality: audioEntry.quality } : {}),
+      ...(audioEntry?.size ? { cachedSizeFormatted: formatBytes(audioEntry.size) } : {}),
+      ...(audioEntry?.file ? { cachedExtension: path.extname(audioEntry.file).toLowerCase() } : {}),
+      ...(audioEntry ? { hits: audioEntry.hits } : {}),
+      coverCached: Boolean(coverEntry),
+      lyricCached: Boolean(lyricRaw)
+    }
+  }
+
+  /**
    * 缓存歌曲（音频本体）。同一首歌只保留一份。
    *
    * 音质上限的语义：高于上限的音质不缓存（省空间）。

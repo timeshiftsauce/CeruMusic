@@ -9,6 +9,7 @@ const STATE_FILE = 'plugins/state.json'
 export interface PluginRuntimeState {
   enabled: boolean
   order: number
+  enabledOrder?: number
 }
 
 function getConfigDir(): string {

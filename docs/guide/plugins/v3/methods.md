@@ -11,6 +11,7 @@ import { ref, computed } from 'vue'
 const guideGroups = [
   ['storage config permissions', 'storage', '读写当前插件的数据前，先处理缺失键和旧数据；需要授权的操作使用本次用户意图。'],
   ['actions ui entries', 'manifest', '核对清单 ID 和 Logic 注册；UI 快照仅传视图显示所需的数据。'],
+  ['aiTools', 'ai-agent', '为清单 provides.aiTools 中声明的具名工具注册处理器；PluginCore 会在执行前完成 inputSchema 校验与超时保护。'],
   ['app player queue favorites history library localMusic account files clipboard downloads rooms devices ai settings tasks hotkeys window sharing capabilities', 'desktop-api', '先查询宿主是否提供目标方法，修改数据、播放或设备前确认授权及目标对象。'],
   ['accounts credentials', 'accounts', '由用户选择账号；每次使用当前连接与授权来源，不在界面传递凭据。'],
   ['music playback providers', 'provider', '保存资源引用；解析、播放与搜索可分别失败。'],

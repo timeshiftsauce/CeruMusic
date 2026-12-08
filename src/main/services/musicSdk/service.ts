@@ -451,7 +451,21 @@ function main(source: string = 'wy') {
     },
 
     async getLyric(args:GetLyricArg):Promise<any> {
-      if(args.useFormat != null || !interceptsLyrics()) return this.getRawLyric(args)
+      if(!interceptsLyrics()) return this.getRawLyric(args)
+      if(args.useFormat != null) {
+        try {
+          const lyric=await runLyrics(args.songInfo,async()=>{
+            const original=await this.getRawLyric({...args,useFormat:null,grepLyricInfo:false})
+            if(original.error) throw Error(original.error)
+            return hasLyricContent(original.crlyric)?original.crlyric:null
+          })
+          if(!lyric) return ''
+          const exported=await this.exportLyrics({document:lyric,format:args.useFormat})
+          return exported?.text ?? ''
+        } catch (e: any) {
+          return { error: '获取歌词失败 ' + (e?.error || e?.message || e) }
+        }
+      }
       let original:any
       const lyric=await runLyrics(args.songInfo,async()=>{
         original=await this.getRawLyric({...args,grepLyricInfo:false})

@@ -60,60 +60,74 @@
         </button>
       </aside>
       <section class="routing-group">
-        <div class="routing-group-title">
-          <strong>{{ selectedUIGroup?.name || selectedGroup?.name }}</strong>
-          <span>{{ selectedUIGroup?.rows.length ?? selectedGroup?.rows.length }} 项功能</span>
-        </div>
-        <div
-          ref="rowsViewport"
-          class="routing-rows"
-          tabindex="0"
-          aria-label="功能分配列表"
-          @scroll="rememberRowsScroll"
-        >
-          <template v-if="!selectedUIGroup">
-            <div v-for="row in selectedGroup?.rows || []" :key="row.key" class="routing-row">
-              <div class="routing-copy">
-                <span>{{ row.label }}</span
-                ><small>{{ row.description }}</small>
-              </div>
-              <t-select
-                v-if="row.selectable"
-                :value="selection(row.key)"
-                :options="options(row)"
-                class="routing-select"
-                @change="(value) => changeCapability(row, String(value || ''))"
-              />
-              <div v-else class="routing-provider">
-                <span>{{
-                  row.implementations.map((item) => item.descriptor.name).join('、')
-                }}</span>
-                <small>已注册 · 当前未接入统一分配</small>
-              </div>
+        <Transition :name="sourceTransitionName" mode="out-in">
+          <div :key="activeSource" class="routing-group-stage">
+            <div class="routing-group-title">
+              <strong>{{ selectedUIGroup?.name || selectedGroup?.name }}</strong>
+              <span>{{ selectedUIGroup?.rows.length ?? selectedGroup?.rows.length }} 项功能</span>
             </div>
-          </template>
-          <template v-else>
-            <div v-for="row in selectedUIGroup.rows" :key="row.key" class="routing-row">
-              <div class="routing-copy">
-                <span>{{ row.label }}</span
-                ><small>{{ row.description }}</small>
-              </div>
-              <t-select
-                v-if="row.selectable && row.implementations.length > 1"
-                :value="uiSelection(row)"
-                :options="uiOptions(row)"
-                class="routing-select"
-                @change="(value) => changeUI(row, String(value || ''))"
-              />
-              <div v-else class="routing-provider">
-                <span>{{ row.implementations[0].descriptor.name }}</span>
-                <small>
-                  {{ row.status }}
-                </small>
-              </div>
+            <div
+              ref="rowsViewport"
+              class="routing-rows"
+              tabindex="0"
+              aria-label="功能分配列表"
+              @scroll="rememberRowsScroll"
+            >
+              <template v-if="!selectedUIGroup">
+                <div
+                  v-for="(row, idx) in selectedGroup?.rows || []"
+                  :key="row.key"
+                  class="routing-row"
+                  :style="{ '--row-idx': idx }"
+                >
+                  <div class="routing-copy">
+                    <span>{{ row.label }}</span
+                    ><small>{{ row.description }}</small>
+                  </div>
+                  <t-select
+                    v-if="row.selectable"
+                    :value="selection(row.key)"
+                    :options="options(row)"
+                    class="routing-select"
+                    @change="(value) => changeCapability(row, String(value || ''))"
+                  />
+                  <div v-else class="routing-provider">
+                    <span>{{
+                      row.implementations.map((item) => item.descriptor.name).join('、')
+                    }}</span>
+                    <small>已注册 · 当前未接入统一分配</small>
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <div
+                  v-for="(row, idx) in selectedUIGroup.rows"
+                  :key="row.key"
+                  class="routing-row"
+                  :style="{ '--row-idx': idx }"
+                >
+                  <div class="routing-copy">
+                    <span>{{ row.label }}</span
+                    ><small>{{ row.description }}</small>
+                  </div>
+                  <t-select
+                    v-if="row.selectable && row.implementations.length > 1"
+                    :value="uiSelection(row)"
+                    :options="uiOptions(row)"
+                    class="routing-select"
+                    @change="(value) => changeUI(row, String(value || ''))"
+                  />
+                  <div v-else class="routing-provider">
+                    <span>{{ row.implementations[0].descriptor.name }}</span>
+                    <small>
+                      {{ row.status }}
+                    </small>
+                  </div>
+                </div>
+              </template>
             </div>
-          </template>
-        </div>
+          </div>
+        </Transition>
       </section>
     </div>
   </div>
@@ -247,8 +261,21 @@ onActivated(async () => {
   if (rowsViewport.value) rowsViewport.value.scrollTop = sourceScroll.get(activeSource.value) ?? 0
   rowsActive = true
 })
+const sourceDir = ref<'down' | 'up'>('down')
+const sourceTransitionName = computed(() =>
+  sourceDir.value === 'down' ? 'routing-slide-down' : 'routing-slide-up'
+)
+
 async function selectSource(source: string) {
   if (source === activeSource.value) return
+  const allKeys = [
+    ...visiblePlatforms.value.map((g) => g.key),
+    ...visibleContributions.value.map((g) => g.key)
+  ]
+  const prevIdx = allKeys.indexOf(activeSource.value)
+  const nextIdx = allKeys.indexOf(source)
+  sourceDir.value = nextIdx >= prevIdx ? 'down' : 'up'
+
   sourceScroll.set(activeSource.value, rowsViewport.value?.scrollTop ?? 0)
   rowsActive = false
   activeSource.value = source
@@ -299,10 +326,22 @@ async function changeCapability(row: Row, pluginId: string) {
   }
 }
 
-const uiOptions = (row: ContributionRow) => [
-  { label: `自动（${row.implementations[0].descriptor.name}）`, value: '' },
-  ...row.implementations.map((item) => ({ label: item.descriptor.name, value: item.pluginId }))
-]
+const uiOptions = (row: ContributionRow) => {
+  let automatic = row.implementations[0]
+  if (row.key === 'home:playlists' || row.key === 'home:charts') {
+    const currentSource = store.userInfo.selectSources || ''
+    const capability = row.key === 'home:playlists' ? 'playlists.browse' : 'charts.list'
+    const preferredId =
+      (currentSource && store.userInfo.capabilityPluginMap?.[`${currentSource}:${capability}`]) ||
+      (currentSource && store.userInfo.sourcePluginMap?.[currentSource])
+    automatic =
+      row.implementations.find((item) => item.pluginId === preferredId) ?? row.implementations[0]
+  }
+  return [
+    { label: `自动（${automatic.descriptor.name}）`, value: '' },
+    ...row.implementations.map((item) => ({ label: item.descriptor.name, value: item.pluginId }))
+  ]
+}
 const uiSelection = (row: ContributionRow) => store.userInfo.uiPluginMap?.[row.key] || ''
 function changeUI(row: ContributionRow, pluginId: string) {
   selectUIImplementation(row.key, pluginId || null)
@@ -383,6 +422,20 @@ function changeUI(row: ContributionRow, pluginId: string) {
     color: var(--td-text-color-secondary);
     background: transparent;
     cursor: pointer;
+    transition:
+      background-color 0.18s ease,
+      color 0.18s ease,
+      transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    &:hover:not(.active) {
+      background: var(--td-bg-color-container-hover);
+      transform: translateX(2px);
+    }
+
+    &:active {
+      transform: scale(0.98);
+    }
+
     &.active {
       color: var(--td-brand-color-7);
       background: var(--td-brand-color-1);
@@ -398,6 +451,41 @@ function changeUI(row: ContributionRow, pluginId: string) {
   flex-direction: column;
   overflow: hidden;
   min-height: 0;
+}
+.routing-group-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.routing-slide-down-enter-active,
+.routing-slide-up-enter-active {
+  transition:
+    opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.routing-slide-down-leave-active,
+.routing-slide-up-leave-active {
+  transition:
+    opacity 0.11s ease-in,
+    transform 0.12s ease-in;
+}
+.routing-slide-down-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.routing-slide-down-leave-to {
+  opacity: 0;
+  transform: translateY(-7px);
+}
+.routing-slide-up-enter-from {
+  opacity: 0;
+  transform: translateY(-10px);
+}
+.routing-slide-up-leave-to {
+  opacity: 0;
+  transform: translateY(7px);
 }
 .routing-search {
   width: min(100%, 228px);

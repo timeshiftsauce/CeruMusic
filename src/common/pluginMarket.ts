@@ -1,3 +1,10 @@
+import {
+  evaluatePluginCompatibility,
+  type HostEnvironment,
+  type PluginCompatibilityResult,
+  type PluginRequirements
+} from './pluginCompatibility'
+
 export type MarketIcon = (
   | { type: 'preset'; name: string }
   | { type: 'emoji'; text: string }
@@ -51,6 +58,7 @@ export interface MarketEntry {
   apiVersion: 2 | 3
   download: string
   sha256: string
+  requires?: PluginRequirements
 }
 
 export interface MarketPreferences {
@@ -71,6 +79,7 @@ export interface MarketState {
   active: string | null
   checkedAt: number
   cached: boolean
+  host?: HostEnvironment
 }
 
 export type MarketInstall = Pick<MarketEntry, 'id' | 'apiVersion' | 'sha256'> & {
@@ -95,7 +104,13 @@ export interface MarketReview {
     change?: '新增' | '范围变更'
   }[]
   componentViews: boolean
+  requires?: PluginRequirements
+  compatibility?: PluginCompatibilityResult
 }
+
+export type MarketQuickUpdateResult =
+  | { status: 'updated'; id: string; version: string; previousVersion: string }
+  | { status: 'needs-review'; key: string; entry: MarketEntry; review: MarketReview }
 
 // Compare the numeric release first, then SemVer prerelease identifiers.
 export function compareMarketVersions(left: string, right: string): number {
@@ -118,13 +133,30 @@ export function compareMarketVersions(left: string, right: string): number {
   return x.length - y.length
 }
 
-export function marketAction(entry: MarketEntry, current?: MarketInstalled) {
-  if (!current) return '安装'
+export function marketAction(
+  entry: MarketEntry,
+  current?: MarketInstalled,
+  host?: HostEnvironment
+) {
+  const compat = host ? evaluatePluginCompatibility(entry.requires, entry.apiVersion, host) : null
+  if (!current) {
+    if (compat && !compat.compatible) return compat.shortReason || '环境不兼容'
+    return '安装'
+  }
   if (current.development) return '开发预览中'
-  if (current.runtime !== entry.apiVersion)
-    return entry.apiVersion === 3 ? '升级至 V3' : '已使用 V3'
+  if (current.runtime !== entry.apiVersion) {
+    if (entry.apiVersion === 3) {
+      if (compat && !compat.compatible) return compat.shortReason || '环境不兼容'
+      return '升级至 V3'
+    }
+    return '已使用 V3'
+  }
   const order = compareMarketVersions(entry.version, current.version)
-  return order > 0 ? '更新' : order < 0 ? '本地版本较新' : '已安装'
+  if (order > 0) {
+    if (compat && !compat.compatible) return compat.shortReason || '环境不兼容'
+    return '更新'
+  }
+  return order < 0 ? '本地版本较新' : '已安装'
 }
 
 export function canInstallFromMarket(action: string) {

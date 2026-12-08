@@ -14,7 +14,12 @@ const pending = new Map<
 >()
 let mainWindow: BrowserWindow | undefined
 let ready = false
+let suppressed = false
 let lyric: { window: BrowserWindow; sessions: DesktopLyricSessions } | undefined
+
+export function setPluginUISuppressed(value: boolean): void {
+  suppressed = value
+}
 
 export function bindDesktopLyricUI(window: BrowserWindow, sessions: DesktopLyricSessions): void {
   lyric = { window, sessions }
@@ -159,6 +164,7 @@ export function pluginChanged(change?: {
   pluginId: string
   enabled?: boolean
 }): void {
+  if (suppressed) return
   applicationWindow()?.webContents.send('plugin:changed', change)
   if (change && ['updated', 'views-updated'].includes(change.type) && lyric && !lyric.window.isDestroyed())
     lyric.window.webContents.send('plugin:changed', change)

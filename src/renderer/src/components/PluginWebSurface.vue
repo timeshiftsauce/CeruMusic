@@ -6,7 +6,7 @@
       :class="{ 'component-frame': session.init.viewKind === 'component' }"
       :name="'ceru-plugin-surface-' + session.sessionId"
       :src="session.documentUrl"
-      :srcdoc="session.documentUrl ? undefined : session.html"
+      :srcdoc="session.documentUrl ? undefined : patchedHtml"
       :sandbox="session.documentUrl ? 'allow-scripts allow-same-origin' : 'allow-scripts'"
       :title="session.title"
       @load="!initSent && send('init', session.init)"
@@ -31,6 +31,8 @@ import { surfaceThemeTokens, watchSurfaceTheme } from '@renderer/plugin/surfaceT
 import { computed, inject } from 'vue'
 import { skinSimulatorKey } from '@renderer/plugin/skinSimulator'
 import { regionTrackIdentity } from '@renderer/plugin/regionTrack'
+import { MessagePlugin, NotifyPlugin } from '@renderer/plugin/notifications'
+import type { ToastHandle } from '@renderer/services/sonner'
 const props = defineProps<{ session: PluginWebDrawerSession; regionData?: Record<string,unknown>; positionMs?: number; playing?: boolean; skipEntryMotion?: boolean; retainOnClose?: boolean }>()
 const emit = defineEmits<{ resize: [height: number]; mounted: [elapsed:number]; failed: [message:string]; health: [state:'warning'|'recovered'|'fallback'] }>()
 const simulator = inject(skinSimulatorKey, null)
@@ -70,6 +72,163 @@ async function openOverlay() {
     send('component-overlay-state', true)
   } catch { restoreOverlay() }
 }
+const iframeToasts = new Map<string, Promise<ToastHandle>>()
+
+function clearIframeToasts() {
+  for (const handle of iframeToasts.values()) {
+    void handle.then((inst) => inst?.close?.()).catch(() => {})
+  }
+  iframeToasts.clear()
+}
+
+function buildIframeSonnerBridgeScript(generation: string): string {
+  const source = `(() => {
+    const gen = ${JSON.stringify(generation)};
+    let seq = 0;
+    const post = (payload) => parent.postMessage({ type: 'plugin-sonner', generation: gen, data: payload }, '*');
+    const callbacks = new Map();
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== parent || ev.data?.generation !== gen || ev.data?.type !== 'plugin-sonner-action') return;
+      const fn = callbacks.get(ev.data.data?.callbackId);
+      if (typeof fn === 'function') {
+        callbacks.delete(ev.data.data?.callbackId);
+        fn();
+      }
+    });
+    const serializeContent = (val) => {
+      if (typeof val === 'string') return val;
+      if (typeof val === 'function') {
+        try {
+          const res = val();
+          if (typeof res === 'string') return res;
+          if (res && typeof res.children === 'string') return res.children;
+        } catch {}
+      }
+      if (val && typeof val === 'object' && typeof val.children === 'string') return val.children;
+      return val == null ? '' : String(val);
+    };
+    const serializeAction = (act) => {
+      if (!act || typeof act !== 'object' || typeof act.label !== 'string') return undefined;
+      const cbId = typeof act.onClick === 'function' ? 'cb-' + (++seq) : undefined;
+      if (cbId) callbacks.set(cbId, act.onClick);
+      return { label: act.label, callbackId: cbId };
+    };
+    const makeProxy = (kind) => {
+      const sendCall = (level, arg0, arg1) => {
+        const id = kind + '-' + (++seq);
+        const isObj = typeof arg0 === 'object' && arg0 !== null;
+        const payload = isObj
+          ? {
+              kind,
+              level,
+              id,
+              title: arg0.title != null ? serializeContent(arg0.title) : undefined,
+              content: arg0.content != null ? serializeContent(arg0.content) : (arg0.message != null ? serializeContent(arg0.message) : undefined),
+              description: arg0.description != null ? serializeContent(arg0.description) : undefined,
+              duration: typeof arg0.duration === 'number' ? arg0.duration : (typeof arg1 === 'number' ? arg1 : undefined),
+              closeBtn: typeof arg0.closeBtn === 'boolean' ? arg0.closeBtn : undefined,
+              action: serializeAction(arg0.action),
+              cancel: serializeAction(arg0.cancel)
+            }
+          : {
+              kind,
+              level,
+              id,
+              content: serializeContent(arg0),
+              duration: typeof arg1 === 'number' ? arg1 : undefined
+            };
+        post({ op: 'show', ...payload });
+        return Promise.resolve({ id, close: () => post({ op: 'close', id }) });
+      };
+      const fn = (levelOrInput, arg1, arg2) => {
+        const levels = ['info', 'success', 'warning', 'error', 'loading', 'question'];
+        if (typeof levelOrInput === 'string' && levels.includes(levelOrInput) && arguments.length >= 2) {
+          return sendCall(levelOrInput, arg1, arg2);
+        }
+        return sendCall('info', levelOrInput, typeof arg1 === 'number' ? arg1 : undefined);
+      };
+      for (const lvl of ['info', 'success', 'warning', 'error', 'loading', 'question']) {
+        fn[lvl] = (arg0, arg1) => sendCall(lvl, arg0, arg1);
+      }
+      fn.close = (h) => {
+        if (h && typeof h.close === 'function') h.close();
+        else if (h && typeof h.then === 'function') h.then((inst) => inst?.close?.());
+      };
+      fn.closeAll = () => post({ op: 'closeAll' });
+      fn.config = () => {};
+      return fn;
+    };
+    const MsgProxy = makeProxy('toast');
+    const NtfProxy = makeProxy('notify');
+    globalThis.__ceruWrapMount = (origMount) => (factory, ...rest) => {
+      const wrappedFactory = (deps) => {
+        const nextSdk = deps?.sdk ? {
+          ...deps.sdk,
+          MessagePlugin: MsgProxy,
+          NotifyPlugin: NtfProxy,
+          mountComponent(comp, bridge) {
+            const vueMod = deps.vue;
+            const Wrapped = vueMod.defineComponent({
+              name: 'CeruIframeSonnerBridge',
+              inheritAttrs: false,
+              setup(_, { attrs, slots }) {
+                const inst = vueMod.getCurrentInstance();
+                if (inst) {
+                  inst.appContext.config.globalProperties.$message = MsgProxy;
+                  inst.appContext.config.globalProperties.$notify = NtfProxy;
+                }
+                return () => vueMod.h(comp, attrs, slots);
+              }
+            });
+            return deps.sdk.mountComponent(Wrapped, bridge);
+          }
+        } : deps?.sdk;
+        const nextTdesign = deps?.tdesign ? {
+          ...deps.tdesign,
+          MessagePlugin: MsgProxy,
+          NotifyPlugin: NtfProxy,
+          NotificationPlugin: NtfProxy
+        } : deps?.tdesign;
+        return factory({ ...deps, sdk: nextSdk, tdesign: nextTdesign });
+      };
+      return origMount(wrappedFactory, ...rest);
+    };
+  })();`
+  const bytes = new TextEncoder().encode(source)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return '<script src="data:text/javascript;base64,' + btoa(binary) + '"><' + '/script>'
+}
+
+const patchedHtml = computed(() => {
+  const html = props.session.html
+  if (!html || props.session.init.viewKind !== 'component') return html
+  const marker = '<script src="data:text/javascript;base64,'
+  const lastIdx = html.lastIndexOf(marker)
+  if (lastIdx < 0) return html
+  const prefix = html.slice(0, lastIdx)
+  const suffix = html.slice(lastIdx)
+  const b64Start = marker.length
+  const b64End = suffix.indexOf('"><' + '/script>')
+  if (b64End < 0) return html
+  const b64 = suffix.slice(b64Start, b64End)
+  try {
+    const decoded = atob(b64)
+    const target = 'return __ceruComponentView.mount('
+    const pos = decoded.indexOf(target)
+    if (pos < 0) return html
+    const patchedDecoded =
+      decoded.slice(0, pos) +
+      'return globalThis.__ceruWrapMount(__ceruComponentView.mount)(' +
+      decoded.slice(pos + target.length)
+    const bridgeTag = buildIframeSonnerBridgeScript(props.session.sessionId)
+    const rewrittenTag = marker + btoa(patchedDecoded) + suffix.slice(b64End)
+    return prefix + bridgeTag + rewrittenTag
+  } catch {
+    return html
+  }
+})
+
 const failure = ref('')
 const stopped = ref(false)
 let unsubscribe: (() => void) | undefined
@@ -160,6 +319,52 @@ async function receive(event: MessageEvent) {
     return
   }
   if (generation !== props.session.sessionId) return
+  if (type === 'plugin-sonner') {
+    const op = data?.op
+    if (op === 'closeAll') {
+      MessagePlugin.closeAll()
+      clearIframeToasts()
+      return
+    }
+    if (op === 'close' && typeof data?.id === 'string') {
+      const pending = iframeToasts.get(data.id)
+      if (pending) {
+        void pending.then((inst) => inst?.close?.()).catch(() => {})
+        iframeToasts.delete(data.id)
+      }
+      return
+    }
+    if (op === 'show' && typeof data?.id === 'string') {
+      const target = data.kind === 'notify' ? NotifyPlugin : MessagePlugin
+      const validLevels = data.kind === 'notify'
+        ? ['info', 'success', 'warning', 'error']
+        : ['info', 'success', 'warning', 'error', 'loading', 'question']
+      const level = validLevels.includes(data.level) ? data.level : 'info'
+      const buildBtn = (btn: any) => {
+        if (!btn || typeof btn.label !== 'string') return undefined
+        const cbId = typeof btn.callbackId === 'string' ? btn.callbackId : ''
+        return {
+          label: btn.label,
+          onClick: () => {
+            if (cbId) send('plugin-sonner-action', { callbackId: cbId })
+          }
+        }
+      }
+      const options: Record<string, any> = {}
+      if (data.title !== undefined) options.title = String(data.title)
+      if (data.content !== undefined) options.content = String(data.content)
+      if (data.description !== undefined) options.description = String(data.description)
+      if (typeof data.duration === 'number') options.duration = data.duration
+      if (typeof data.closeBtn === 'boolean') options.closeBtn = data.closeBtn
+      const action = buildBtn(data.action)
+      const cancel = buildBtn(data.cancel)
+      if (action) options.action = action
+      if (cancel) options.cancel = cancel
+      const handle = (target as any)[level](options)
+      iframeToasts.set(data.id, handle)
+    }
+    return
+  }
   if (type === 'region-transition-done') {
     if (pendingTransition && pendingTransition.id === data?.id) pendingTransition.finish()
     return
@@ -278,6 +483,7 @@ onMounted(() => {
       trackVersion++
       pendingTransition?.finish()
       restoreOverlay()
+      clearIframeToasts()
       if (!props.retainOnClose) send('dispose', {})
       stopped.value = true
     } else if (active) send('state', event.state)
@@ -290,6 +496,7 @@ onBeforeUnmount(() => {
   restoreOverlay()
   send('dispose', {})
   disposed = true
+  clearIframeToasts()
   unsubscribe?.()
   stopTheme?.()
   stopTokens?.()

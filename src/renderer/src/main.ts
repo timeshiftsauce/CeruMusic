@@ -32,9 +32,12 @@ const appConfig: LogtoConfig = {
     UserScope.Profile
   ]
 }
-const logtoClient = new LogtoClient(appConfig)
-Request.setLogtoClient(logtoClient)
-config.instance = logtoClient
+const isAuxiliaryWindow = /^#\/(?:desktop-lyric|recognition-worker)(?:\/|$)/.test(location.hash)
+if (!isAuxiliaryWindow) {
+  const logtoClient = new LogtoClient(appConfig)
+  Request.setLogtoClient(logtoClient)
+  config.instance = logtoClient
+}
 
 // 尽早建立“窗口后台状态”订阅（最小化 / 隐藏到托盘 → 渲染层降载），
 // 不依赖具体页面组件是否已挂载。

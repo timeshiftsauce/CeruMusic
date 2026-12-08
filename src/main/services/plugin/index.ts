@@ -16,7 +16,7 @@ import { runLifecycleOnly } from './v3/lifecycleOnly'
 import { createAppReadyGate } from './lifecycle'
 import V2PluginHost from './v2/V2PluginHost'
 import V3PluginHost from './v3/V3PluginHost'
-import { cancelPluginUI, pluginChanged } from './uiBridge'
+import { cancelPluginUI, pluginChanged, setPluginUISuppressed } from './uiBridge'
 import {
   trustedPublisher, trustedDeclaration, readTrustedConsent, requestTrustedConsent,
   writeTrustedConsent, trustedConsentDetail, trustedConsentRecords, stopTrustedRuntime
@@ -46,6 +46,7 @@ import { deletePluginStorage } from './storage'
 import { isRoutablePluginCapability } from '@common/pluginCapabilities'
 import { dependencyOrder } from '@shiqianjiang/ceru-plugin-core/services'
 import { pluginServices } from './v3/serviceRouter'
+import { assertArtifactCompatible } from './hostEnvironment'
 
 // 导出类型以解决TypeScript错误
 
@@ -108,13 +109,30 @@ let _throttleHandler: ((pluginId: string, reason: string, duration?: number) => 
 let _disabledHandler: ((pluginId: string, reason: string) => void) | null = null
 
 let appLifecycleReady = false
+let disposingAll = false
 function attachRunningHost(host: CeruMusicPluginHost) {
   host.attachMusic()
   if (appLifecycleReady) void host.publishLifecycle('onAppReady').catch(console.warn)
 }
+function pluginEnabledOrder(state: PluginRuntimeState): number {
+  return typeof state.enabledOrder === 'number' && Number.isFinite(state.enabledOrder)
+    ? state.enabledOrder
+    : state.order
+}
+function nextEnabledOrder(current?: number): number {
+  const maxEnabled = Math.max(
+    -1,
+    ...[...installedPlugins.values()]
+      .filter((item) => item.state.enabled)
+      .map((item) => pluginEnabledOrder(item.state))
+  )
+  if (typeof current === 'number' && Number.isFinite(current) && current > maxEnabled)
+    return current
+  return maxEnabled + 1
+}
 function runtimeEntries(): [string, CeruMusicPluginHost][] {
   return [...installedPlugins.values()]
-    .sort((a, b) => a.state.order - b.state.order)
+    .sort((a, b) => pluginEnabledOrder(a.state) - pluginEnabledOrder(b.state))
     .flatMap((item) => {
       const host = loadedPlugins[item.pluginId]
       return host && !host.isDisabled()
@@ -393,6 +411,7 @@ const pluginService = {
     try {
       // Shared Core performs side-effect-free artifact validation before the
       // executable code is handed to the isolated worker.
+      assertArtifactCompatible(parsed)
       const manifest = parsed.header.manifest
       const pluginInfo = {
         id: manifest.id,
@@ -582,7 +601,7 @@ const pluginService = {
     if(blocked){
       const host=loadedPlugins[pluginId];delete loadedPlugins[pluginId];clearRuntimeSelections(pluginId);cancelPluginUI(pluginId)
       installed.blocked=blocked;installed.loadError=blocked
-      if(!installed.state.enabled){installed.state.enabled=true;if(!installed.development)savePluginState(pluginId,installed.state)}
+      if(!installed.state.enabled){installed.state.enabledOrder=nextEnabledOrder(installed.state.enabledOrder);installed.state.enabled=true;if(!installed.development)savePluginState(pluginId,installed.state)}
       await host?.destroy();pluginChanged({type:'state-changed',pluginId,enabled:false});throw Error(blocked)
     }
     if(installed.blocked){delete installed.blocked;delete installed.loadError}
@@ -618,6 +637,7 @@ const pluginService = {
       attachRunningHost(host)
       installed.loadError = undefined
       if (!installed.state.enabled) {
+        installed.state.enabledOrder = nextEnabledOrder(installed.state.enabledOrder)
         installed.state.enabled = true
         savePluginState(pluginId, installed.state)
         await host.invokePluginLifecycle('onEnable')
@@ -796,7 +816,7 @@ const pluginService = {
       await this.initializePlugins()
       const saved = [...installedPlugins.values()]
         .filter((plugin) => !plugin.development && !plugin.shadowBy && !plugin.broken && plugin.state.enabled)
-        .sort((a, b) => a.state.order - b.state.order)
+        .sort((a, b) => pluginEnabledOrder(a.state) - pluginEnabledOrder(b.state))
       const rank=new Map(serviceOrder().ordered.map((id,index)=>[id,index]))
       const dependencySorted = saved.filter(item=>item.runtime===3).sort((left,right)=>(rank.get(left.descriptor!.id)??0)-(rank.get(right.descriptor!.id)??0))
       let nextV3=0
@@ -983,6 +1003,7 @@ const pluginService = {
           requestedEnabled: installed.state.enabled,
           disabled: !installed.state.enabled || !host || host.isDisabled(),
           order: installed.state.order,
+          enabledOrder: pluginEnabledOrder(installed.state),
           loadError: installed.loadError
         }
       })
@@ -1218,6 +1239,9 @@ const pluginService = {
   async routeCompleted(to: import('@shiqianjiang/ceru-plugin-sdk').PluginRoute, from: import('@shiqianjiang/ceru-plugin-sdk').PluginRoute | null) {
     await Promise.allSettled(runtimeEntries().map(([,host])=>host.publishRoute(to,from)))
   },
+  isDisposing(): boolean {
+    return disposingAll
+  },
   beforeQuit(signal: AbortSignal): Promise<unknown>[] {
     return runtimeEntries().flatMap(([, host]) => {
       const pending = host.beforeQuit(signal)
@@ -1229,20 +1253,31 @@ const pluginService = {
     await Promise.allSettled(runtimeEntries().map(([, host]) => host.publishLifecycle(name, ...args)))
   },
   async publishHostEvent(event: string, value: unknown, pluginId?: string) {
+    if (disposingAll) return
     const hosts = pluginId ? runtimeEntries().filter(([id]) => id === pluginId) : runtimeEntries()
     await Promise.allSettled(hosts.map(([, host]) => host.publishHostEvent(event, value)))
   },
 
   /** 应用退出前调用，销毁所有插件 worker，避免阻塞退出。 */
   async disposeAll() {
-    await Promise.all(
-      Object.keys(loadedPlugins).map(async (key) => {
-        try {
-          await loadedPlugins[key].destroy()
-        } catch {}
-        delete loadedPlugins[key]
-      })
-    )
+    const entries = Object.entries(loadedPlugins)
+    for (const [key] of entries) {
+      delete loadedPlugins[key]
+    }
+    disposingAll = true
+    setPluginUISuppressed(true)
+    try {
+      await Promise.all(
+        entries.map(async ([, host]) => {
+          try {
+            await host.destroy()
+          } catch {}
+        })
+      )
+    } finally {
+      disposingAll = false
+      setPluginUISuppressed(false)
+    }
   }
 }
 

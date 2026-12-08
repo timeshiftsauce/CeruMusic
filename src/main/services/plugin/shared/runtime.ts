@@ -8,7 +8,8 @@ export type Activate = (
   context: Pick<
     RegistrationContext,
     'config' | 'providers' | 'actions' | 'playlistImporters' | 'lyricConverters'
-  >
+  > &
+    Partial<Pick<RegistrationContext, 'aiTools'>>
 ) => Promise<() => unknown>
 export type GuestOptions = Omit<GuestServices, 'artifact'>
 export type SelectedGuest = { script: string; info: GuestInfo }
