@@ -32,7 +32,9 @@ npx --yes skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev
 
 用 Electron 和 Vue 构建的澜音提供音乐库、播放队列、全屏歌词和插件运行环境。开发者可以编写插件，为已有的音乐服务添加搜索、歌单、登录和播放入口。
 
-<img src="docs/public/plugins/v2/navidrome-connected.png" alt="澜音插件连接本地 Navidrome 演示曲库的设置页" width="400" />
+<img src="assets/image-20251003173109619.png" alt="澜音桌面界面与主题预览" style="zoom:33%;" />
+
+![澜音全屏播放器与歌词界面](assets/image-20251003173654569.png)
 
 ## Star History
 
