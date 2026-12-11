@@ -367,7 +367,7 @@ npx skills add CeruMusic/CeruMusic-Plugin-Cli --skill cerumusic-plugin-dev --age
 技术问题或合作意向可以通过以下方式联系。版权相关事项请发邮件给维护者。
 
 - QQ: 2115295703
-- 微信：13600973542
+- 微信：imzcl08
 - 邮箱：sqj@shiqianjiang.cn
 
 ## 项目开发者
