@@ -5,7 +5,7 @@ layout: home
 hero:
   name: 'Ceru Music'
   text: '澜音 播放器'
-  tagline: 澜音是一个跨平台的音乐播放器应用，支持基于合规插件获取公开音乐信息与播放功能。
+  tagline: 播放电脑里的音乐，通过插件连接 Navidrome 等自建曲库，也可以用自己的账号听歌。
   image:
     src: '/logo.svg'
   actions:
@@ -24,15 +24,24 @@ hero:
       link: /guide/plugins/v3/ai-development#skill-prompts
 
 features:
-  - title: 多平台支持
-    icon: 🚀
-    details: 支持网易云音乐、QQ音乐等多个平台，搜索
+  - title: 本地音乐
+    icon: 🎵
+    details: 添加自己的音乐文件夹，扫描、搜索和播放其中的音频。
+    link: /guide/used/local-music
+  - title: 自建流媒体
+    icon: 🏠
+    details: 通过插件连接自己的 Navidrome 音乐库，或播放 NAS 共享目录中的音乐。
+    link: /guide/used/nas-music
+  - title: 个人账号接入
+    icon: 👤
+    details: 通过对应的插件登录自己的音乐账号，在澜音里切换曲库和浏览个人歌单。
+    link: /guide/used/nas-music#使用自己的音乐服务账号
   - title: 跨平台支持
     icon: 🪟
     details: 原生桌面应用，支持 Windows、macOS、Linux 三大操作系统
   - title: 歌词显示
     icon: 🎼
-    details: 实时歌词显示，支持专辑信息获取，让音乐体验更丰富
+    details: 播放时显示音乐文件或已连接音乐库提供的歌词和封面。
   - title: 优雅界面
     icon: 💻
     details: 现代化设计语言，流畅动画效果，为你带来愉悦的视觉体验
@@ -46,16 +55,13 @@ features:
 
 # Ceru Music（澜音）
 
-一个跨平台的音乐播放器应用，支持基于合规插件获取公开音乐信息与播放功能。
+澜音（Ceru Music）是一款开源桌面音乐播放器，支持 Windows、macOS 和 Linux。
 
-## 项目简介
+## 从自己的音乐库开始
 
-Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工具，**仅提供插件运行框架与播放功能**，不直接存储、提供任何音乐源文件。用户需通过自行选择、安装合规插件获取音乐相关数据，项目旨在为开发者提供桌面应用技术实践与学习案例，为用户提供合规的音乐播放工具框架。
-
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2rem">
-  <img src="./assets/image-20251003173109619.png" alt="image-20251003173109619"/>
-  <img src= "./assets/image-20251003173654569.png">
-</div>
+- [本地音乐](/guide/used/local-music)介绍如何添加音乐目录、扫描音频和管理播放队列。
+- [NAS 与自建音乐库](/guide/used/nas-music)介绍 Navidrome 插件、飞牛 NAS 共享目录和其他服务的接入方式。
+- [插件开发指南](/guide/plugins/v3/)介绍如何把自己的音乐服务接进澜音，实现账号登录、搜索和播放。
 
 ## 技术栈
 
@@ -69,8 +75,8 @@ Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工
 
 ## 主要功能
 
-- 提供插件加载与管理功能，支持通过合规插件获取公开音乐信息
-- 支持通过插件获取歌词、专辑封面等公开元数据
+- 本地曲库扫描、搜索和播放
+- 通过插件接入自建音乐服务，按服务提供的能力浏览专辑、歌单与歌词
 - 支持虚拟滚动列表，优化大量数据渲染性能
 - 本地播放列表管理（仅存储用户手动创建的列表结构，不包含音乐文件）
 - **提示**：本地数据仅保存在用户设备本地，未进行云端备份，用户需自行备份以防止数据丢失
@@ -129,12 +135,12 @@ Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工
   yarn build:linux
   ```
 
-> 提示：构建后的应用仅包含播放器框架，需用户自行配置合规插件方可获取音乐数据。
+构建后可直接播放本地音乐。连接网络音乐库时，请安装对应的插件并配置服务器。
 
 ## 文档与资源
 
-- [产品设计文档](#)：涵盖项目架构、核心功能设计和开发规范（不含任何音乐数据源信息）。
-- [插件开发文档](./guide/plugins/v3/)提供插件开发教程与 API 参考。开发者需遵守数据来源平台的用户协议与版权法。
+- [使用指南](/guide/)包含安装、播放和插件配置步骤。
+- [插件开发文档](/guide/plugins/v3/)提供从示例曲库开始的教程和 API 参考。
 
 ## 开源许可
 

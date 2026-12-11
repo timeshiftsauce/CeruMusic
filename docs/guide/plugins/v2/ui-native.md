@@ -138,7 +138,7 @@ Web Surface 会自动上报内容高度。Vue 根元素使用自然高度，不�
 
 ## 同一音源的多个实现
 
-平台 ID 表示音源，不表示插件身份。例如网易云账号插件的 Provider ID 仍然是 `wy`，插件自身 ID 可以是 `ceru.netease-account`。多个插件提供 `wy` 时，软件只显示一个 `wy` 音源，并按音源/能力选择唯一实现。无需为了账号功能另造音源 ID。
+Provider ID 标识音源，插件 ID 标识插件。例如连接家庭曲库的插件可以用 `home-library` 作为 Provider ID，用 `example.home-library` 作为插件 ID。多个插件声明同一个 Provider ID 时，澜音会显示一个音源入口，并根据能力分配选择相应实现。
 
 由具体插件返回的 ResourceRef 仍保留该插件的身份。导入的私有歌单、连接数据和后续播放不会因为全局默认音源变化而被发送给另一个插件。
 

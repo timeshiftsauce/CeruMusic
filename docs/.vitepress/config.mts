@@ -240,7 +240,7 @@ export default defineConfig({
       {
         name: 'keywords',
         content:
-          'Ceru Music,音乐播放器,音乐播放器工具,音乐播放器软件,音乐播放器下载,音乐播放器下载地址,澜音播放器,免费的音乐播放器,cerumusic,时迁酱,周晨鹭,无聊的霜霜,洛雪音乐,洛雪'
+          'Ceru Music,澜音,开源桌面音乐播放器,本地音乐,个人音乐库,NAS 音乐播放器,Navidrome,OpenSubsonic,飞牛 NAS,播放器插件'
       }
     ],
     ['meta', { name: 'baidu-site-verification', content: 'codeva-ocKFImCsOO' }],
@@ -254,7 +254,7 @@ export default defineConfig({
     ] //<script defer src="http://211.101.247.38:3500/script.js" data-website-id="173d8bd2-740c-46ee-b581-9c0c003ae5ea"></script>
   ],
   description:
-    'Ceru Music 是基于 Electron 和 Vue 开发的跨平台桌面音乐播放器工具，一个跨平台的音乐播放器应用，支持基于合规插件获取公开音乐信息与播放功能。',
+    '澜音是开源桌面音乐播放器，可播放本地音乐，通过插件连接 Navidrome 等自建曲库，或使用自己的音乐服务账号。',
   markdown: {
     config(md) {
       md.use(note)
@@ -290,10 +290,11 @@ export default defineConfig({
               text: '使用教程',
               collapsed: false,
               items: [
+                { text: '本地音乐', link: '/guide/used/local-music' },
+                { text: 'NAS 与自建音乐库', link: '/guide/used/nas-music' },
                 { text: '搜索与播放', link: '/guide/used/search-and-play' },
                 { text: '音乐播放列表', link: '/guide/used/playList' },
                 { text: '歌曲下载', link: '/guide/used/download' },
-                { text: '本地音乐', link: '/guide/used/local-music' },
                 { text: '外观与主题', link: '/guide/used/appearance' },
                 { text: '音效与均衡器', link: '/guide/used/audio-effects' },
                 { text: '快捷键', link: '/guide/used/hotkeys' },

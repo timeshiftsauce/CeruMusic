@@ -5,9 +5,11 @@ title: 音源命名约定
 
 # 音源命名约定
 
-接入常见音乐平台时，推荐使用下面的平台和音质标识，方便开发者使用一致的名称。**这些是约定，不是强制枚举；插件可以使用自己的标识，也不必支持列表中的所有平台或音质。**
+Provider ID 用来标识音乐服务。接入自己的音乐库时，可以为它指定易读的 ID，例如 `navidrome` 或 `home-library`。
 
-## 平台标识
+## 历史来源标识 {#平台标识}
+
+如果插件需要读取旧歌单或兼容已有记录，可以参考这些历史来源标识。
 
 | 平台        | 推荐标识 |
 | ----------- | -------- |
@@ -20,13 +22,13 @@ title: 音源命名约定
 | 汽水音乐    | `qs`     |
 | Apple Music | `apple`  |
 
-在 v2 插件中，可以把对应标识用作 Provider ID。例如接入 QQ 音乐时，这三处统一使用 `tx`：
+新建 v2 插件时，请让同一个 Provider ID 出现在这三处。以 Navidrome 为例：
 
 - 清单中 `manifest.contributes.providers` 对应项的 `id`。
-- 注册方法的 `ctx.providers.register('tx', ...)`。
+- 注册方法的 `ctx.providers.register('navidrome', ...)`。
 - 返回歌曲引用中的 `ref.providerId`。
 
-插件自己的 `manifest.id` 和 `ref.pluginId` 仍使用本插件的 ID，例如 `example.qq-source`，不需要改成平台缩写。相同的平台标识也不意味着不同插件的歌曲引用可以直接互换。
+插件自己的 `manifest.id` 和 `ref.pluginId` 使用插件 ID，例如 `example.navidrome`。存储或传递歌曲引用时请同时保留插件 ID 和 Provider ID。
 
 自建音乐服务或不在表中的平台可以自行命名。教程里的 `catalog`、`tutorial-source` 就是自定义 Provider ID。
 

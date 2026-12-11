@@ -2430,7 +2430,7 @@
         <p>
           <span
             >Ceru Music 是一个基于 Electron + Vue 3
-            的跨平台桌面音乐播放器，支持多音乐平台数据源，提供流畅的音乐播放体验。</span
+            开发的开源桌面音乐播放器，可以播放本地文件，并通过插件连接个人音乐服务。</span
           >
         </p>
         <h2 id="项目架构"><span>项目架构</span></h2>
@@ -2532,170 +2532,13 @@
 </span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;"><span class="cm-comment"># 构建 Windows 版本</span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">pnpm build:win</span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;"><span cm-text="" cm-zwsp="">
 </span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;"><span class="cm-comment"># 构建 macOS 版本</span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">pnpm build:mac</span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;"><span cm-text="" cm-zwsp="">
 </span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;"><span class="cm-comment"># 构建 Linux 版本</span></span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">pnpm build:linux</span></pre></div></div></div></div></div><div style="position: absolute; height: 0px; width: 1px; border-bottom: 0px solid transparent; top: 317px;"></div><div class="CodeMirror-gutters" style="display: none; height: 317px;"></div></div></div></pre>
-        <h2 id="音乐数据源接口设计"><span>音乐数据源接口设计</span></h2>
-        <h3 id="接口1-网易云音乐原生接口-主要数据源">
-          <span>接口1: 网易云音乐原生接口 (主要数据源)</span>
-        </h3>
-        <h4 id="获取音乐信息"><span>获取音乐信息</span></h4>
+        <h2 id="音乐数据源接口设计"><span>音乐库接入</span></h2>
+        <p>
+          <span>澜音读取本地文件，或通过插件连接用户配置的音乐服务。插件处理登录、检索和播放地址，澜音提供曲库界面、播放队列和播放器。</span>
+        </p>
         <ul>
-          <li>
-            <strong><span>请求地址</span></strong
-            ><span>: </span><code>https://music.163.com/api/song/detail</code>
-          </li>
-          <li>
-            <strong><span>请求参数</span></strong
-            ><span>: </span><code>ids=[ID1,ID2,ID3,...]</code><span> 音乐ID列表</span>
-          </li>
-          <li>
-            <strong><span>示例</span></strong
-            ><span>: </span><code>https://music.163.com/api/song/detail?ids=[36270426]</code>
-          </li>
-        </ul>
-        <h4 id="获取音乐直链"><span>获取音乐直链</span></h4>
-        <ul>
-          <li>
-            <strong><span>请求地址</span></strong
-            ><span>: </span><code>https://music.163.com/song/media/outer/url</code>
-          </li>
-          <li>
-            <strong><span>请求参数</span></strong
-            ><span>: </span><code>id=123</code><span> 音乐ID</span>
-          </li>
-          <li>
-            <strong><span>示例</span></strong
-            ><span>: </span><code>https://music.163.com/song/media/outer/url?id=36270426.mp3</code>
-          </li>
-        </ul>
-        <h4 id="获取歌词"><span>获取歌词</span></h4>
-        <ul>
-          <li>
-            <p>
-              <strong><span>请求地址</span></strong
-              ><span>: </span><code>https://music.163.com/api/song/lyric</code>
-            </p>
-          </li>
-          <li>
-            <p>
-              <strong><span>请求参数</span></strong
-              ><span>:</span>
-            </p>
-            <ul>
-              <li><code>id=123</code><span> 音乐ID</span></li>
-              <li><code>lv=-1</code><span> 获取歌词</span></li>
-              <li><code>yv=-1</code><span> 获取逐字歌词</span></li>
-              <li><code>tv=-1</code><span> 获取歌词翻译</span></li>
-            </ul>
-          </li>
-          <li>
-            <p>
-              <strong><span>示例</span></strong
-              ><span>: </span
-              ><code
-                >https://music.163.com/api/song/lyric?id=36270426&amp;lv=-1&amp;yv=-1&amp;tv=-1</code
-              >
-            </p>
-          </li>
-        </ul>
-        <h4 id="搜索歌曲"><span>搜索歌曲</span></h4>
-        <ul>
-          <li>
-            <p>
-              <strong><span>请求地址</span></strong
-              ><span>: </span><code>https://music.163.com/api/search/get/web</code>
-            </p>
-          </li>
-          <li>
-            <p>
-              <strong><span>请求参数</span></strong
-              ><span>:</span>
-            </p>
-            <ul>
-              <li><code>s</code><span> 歌名</span></li>
-              <li><code>type=1</code><span> 搜索类型</span></li>
-              <li><code>offset=0</code><span> 偏移量</span></li>
-              <li><code>limit=10</code><span> 搜索结果数量</span></li>
-            </ul>
-          </li>
-          <li>
-            <p>
-              <strong><span>示例</span></strong
-              ><span>: </span
-              ><code
-                >https://music.163.com/api/search/get/web?s=来自天堂的魔鬼&amp;type=1&amp;offset=0&amp;limit=10</code
-              >
-            </p>
-          </li>
-        </ul>
-        <h3 id="接口2-meting-api-备用数据源"><span>接口2: Meting API (备用数据源)</span></h3>
-        <h4 id="参数说明"><span>参数说明</span></h4>
-        <ul>
-          <li>
-            <p>
-              <strong><span>server</span></strong
-              ><span>: 数据源</span>
-            </p>
-            <ul>
-              <li><code>netease</code><span> 网易云音乐(默认)</span></li>
-              <li><code>tencent</code><span> QQ音乐</span></li>
-            </ul>
-          </li>
-          <li>
-            <p>
-              <strong><span>type</span></strong
-              ><span>: 类型</span>
-            </p>
-            <ul>
-              <li><code>name</code><span> 歌曲名</span></li>
-              <li><code>artist</code><span> 歌手</span></li>
-              <li><code>url</code><span> 链接</span></li>
-              <li><code>pic</code><span> 封面</span></li>
-              <li><code>lrc</code><span> 歌词</span></li>
-              <li><code>song</code><span> 单曲</span></li>
-              <li><code>playlist</code><span> 歌单</span></li>
-            </ul>
-          </li>
-          <li>
-            <p>
-              <strong><span>id</span></strong
-              ><span>: 类型ID（封面ID/单曲ID/歌单ID）</span>
-            </p>
-          </li>
-        </ul>
-        <h4 id="使用示例"><span>使用示例</span></h4>
-        <pre
-          class="md-fences md-end-block ty-contain-cm modeLoaded"
-          spellcheck="false"
-          lang=""
-        ><div class="CodeMirror cm-s-inner cm-s-null-scroll CodeMirror-wrap" lang=""><div style="overflow: hidden; position: relative; width: 3px; height: 0px; top: 32.198px; left: 29.1979px;"><textarea autocorrect="off" autocapitalize="off" spellcheck="false" tabindex="0" style="position: absolute; bottom: -1em; padding: 0px; width: 1000px; height: 1em; outline: none;"></textarea></div><div class="CodeMirror-scrollbar-filler" cm-not-content="true"></div><div class="CodeMirror-gutter-filler" cm-not-content="true"></div><div class="CodeMirror-scroll" tabindex="-1"><div class="CodeMirror-sizer" style="margin-left: 0px; margin-bottom: 0px; border-right-width: 0px; padding-right: 0px; padding-bottom: 0px;"><div style="position: relative; top: 0px;"><div class="CodeMirror-lines" role="presentation"><div role="presentation" style="position: relative; outline: none;"><div class="CodeMirror-measure"><pre><span>xxxxxxxxxx</span></pre></div><div class="CodeMirror-measure"></div><div style="position: relative; z-index: 1;"></div><div class="CodeMirror-code" role="presentation"><div class="CodeMirror-activeline" style="position: relative;"><div class="CodeMirror-activeline-background CodeMirror-linebackground"></div><div class="CodeMirror-gutter-background CodeMirror-activeline-gutter" style="left: 0px; width: 0px;"></div><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">https://api.qijieya.cn/meting/?type=url&amp;id=1969519579</span></pre></div><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">https://api.qijieya.cn/meting/?type=song&amp;id=591321</span></pre><pre class=" CodeMirror-line " role="presentation"><span role="presentation" style="padding-right: 0.1px;">https://api.qijieya.cn/meting/?type=playlist&amp;id=2619366284</span></pre></div></div></div></div></div><div style="position: absolute; height: 0px; width: 1px; border-bottom: 0px solid transparent; top: 173px;"></div><div class="CodeMirror-gutters" style="display: none; height: 173px;"></div></div></div></pre>
-        <h3 id="接口3-备选接口"><span>接口3: 备选接口</span></h3>
-        <ul>
-          <li>
-            <strong><span>地址</span></strong
-            ><span>: </span
-            ><a href="https://doc.vkeys.cn/api-doc/" target="_blank" class="url"
-              >https://doc.vkeys.cn/api-doc/</a
-            >
-          </li>
-          <li>
-            <strong><span>说明</span></strong
-            ><span>: 不建议使用，延迟较高</span>
-          </li>
-        </ul>
-        <h3 id="接口4-自部署接口-备用"><span>接口4: 自部署接口 (备用)</span></h3>
-        <ul>
-          <li>
-            <strong><span>地址</span></strong
-            ><span>: </span
-            ><code>https://music.shiqianjiang.cn?id=你是我的风景&amp;server=netease</code>
-          </li>
-          <li>
-            <strong><span>说明</span></strong
-            ><span>: 不支持分页，用于获取歌曲源、歌词源等</span>
-          </li>
-          <li>
-            <strong><span>文档</span></strong
-            ><span>: </span><a href="./api.md"><span>API文档</span></a>
-          </li>
+          <li><a href="https://ceru.docs.shiqianjiang.cn/guide/used/nas-music.html">NAS、Navidrome 与个人账号使用指南</a></li>
+          <li><a href="https://ceru.docs.shiqianjiang.cn/guide/plugins/v3/music.html">音乐库插件开发教程</a></li>
         </ul>
         <h2 id="核心功能设计"><span>核心功能设计</span></h2>
         <h3 id="通用请求函数设计"><span>通用请求函数设计</span></h3>

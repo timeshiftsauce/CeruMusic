@@ -118,7 +118,7 @@ async function requestPlatform(
 
 真实 `resolve()` 应返回当前账号有权访问的短期 URL。媒体需要 Cookie 或 Referer 时，使用结果里的 `requestHeaders`，不要把请求头或临时 URL 写进 `ResourceRef.data`。
 
-平台和音质标识使用[推荐约定](../source-conventions)。例如网易云常用 Provider ID `wy`；插件 ID 仍应使用你自己的唯一 ID。只声明真实支持的协议与音质。
+音源和音质的写法见[命名约定](../source-conventions)。例如家庭曲库可以用 `home-library` 作为 Provider ID。插件 ID 使用你自己的唯一 ID，协议与音质按服务实际提供的能力声明。
 
 ## 5. 凭据检查
 

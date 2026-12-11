@@ -11,7 +11,7 @@ CeruMusic 支持两种类型的插件：
 1. **CeruMusic 原生插件**：基于 CeruMusic API 的插件格式
 2. **LX 兼容插件**：兼容 LX Music 的事件驱动插件格式
 
-本文档将详细介绍如何开发这两种类型的插件。
+本文用于维护旧插件。示例沿用 v1 的来源 ID，演示格式与调用约定。新建插件可以从 [Navidrome 音乐库示例](/guide/plugins/v2/tutorial-navidrome/)开始。
 
 ## 文件要求
 
@@ -68,11 +68,11 @@ const pluginInfo = {
 // 支持的音源配置
 const sources = {
   kw:{
-    name: "酷我音乐",
+    name: "示例曲库 A",
     qualitys: ['128k', '320k', 'flac', 'flac24bit']
   },
   tx:{
-    name: "QQ音乐",
+    name: "示例曲库 B",
     qualitys: ['128k', '320k', 'flac']
   }
 };
@@ -179,8 +179,8 @@ module.exports = {
     description: '示例'
   },
   sources: {
-    kw: { name: '酷我音乐', qualitys: ['128k', '320k', 'flac', 'flac24bit'] },
-    tx: { name: 'QQ音乐', qualitys: ['128k', '320k', 'flac'] }
+    kw: { name: '示例曲库 A', qualitys: ['128k', '320k', 'flac', 'flac24bit'] },
+    tx: { name: '示例曲库 B', qualitys: ['128k', '320k', 'flac'] }
   },
   async musicUrl(source, musicInfo, quality) {
     /* ... */
@@ -231,8 +231,8 @@ const pluginInfo = {
 }
 
 const sources = {
-  kw: { name: '酷我音乐', qualitys: ['128k', '320k', 'flac'] },
-  tx: { name: 'QQ音乐', qualitys: ['128k', '320k', 'flac'] }
+  kw: { name: '示例曲库 A', qualitys: ['128k', '320k', 'flac'] },
+  tx: { name: '示例曲库 B', qualitys: ['128k', '320k', 'flac'] }
 }
 
 const qualityMap = {
@@ -397,8 +397,8 @@ async function withRetry(fn, max = 3) {
 
 ```javascript
 {
-  kw: { name: '酷我音乐', qualitys: ['128k', '320k', 'flac'] },
-  tx: { name: 'QQ音乐', qualitys: ['128k', '320k', 'flac'] }
+  kw: { name: '示例曲库 A', qualitys: ['128k', '320k', 'flac'] },
+  tx: { name: '示例曲库 B', qualitys: ['128k', '320k', 'flac'] }
 }
 ```
 
@@ -506,7 +506,7 @@ cerumusic.NoticeCenter('info', {
 ```javascript
 /*!
  * @name 示例音源插件
- * @description 澜音插件 支持酷我，网易，咪咕平台最高flac
+ * @description 演示如何声明音源和音质
  * @version v4.0.0
  * @author 时迁酱
  * @homepage https://example.com
@@ -517,7 +517,7 @@ const pluginInfo = {
   name: '示例音源插件',
   version: 'v4.0.0',
   author: '时迁酱',
-  description: '澜音插件 支持酷我，网易，咪咕平台最高flac',
+  description: '演示如何声明音源和音质',
   updateMd5: '6cd9d36abc88c641032e483b58c9ec90',
   apiKey: '',
   type: 'cr'
@@ -526,15 +526,15 @@ const pluginInfo = {
 // 支持的音源配置
 const sources = {
   kw: {
-    name: '酷我音乐',
+    name: '示例曲库 A',
     qualitys: ['128k', '320k', 'flac']
   },
   mg: {
-    name: '咪咕音乐',
+    name: '示例曲库 C',
     qualitys: ['128k', '320k', 'flac']
   },
   wy: {
-    name: '网易云音乐',
+    name: '示例曲库 D',
     qualitys: ['128k', '320k', 'flac']
   }
 }
@@ -761,7 +761,7 @@ send(EVENT_NAMES.inited, {
   openDevTools: false, // 是否打开开发者工具
   sources: {
     kw: {
-      name: '酷我音乐',
+      name: '示例曲库 A',
       type: 'music',
       actions: ['musicUrl'],
       qualitys: ['128k', '320k', 'flac', 'flac24bit']
@@ -858,7 +858,7 @@ lx.utils.crypto.rsaEncrypt(buffer, key)
 
 ## 音源配置
 
-### 支持的音源 ID
+### v1 历史来源 ID
 
 - `kw`: 酷我音乐
 - `kg`: 酷狗音乐
