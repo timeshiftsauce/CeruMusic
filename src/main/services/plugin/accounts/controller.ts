@@ -225,20 +225,28 @@ export class AccountController {
         const credential = await pluginAccountVault.create(owner,response.credential)
         if (binding) this.provisional.set(credential.id,{owner,binding})
         const connection = {id:previous?.id ?? randomUUID(),credential}
+        let replacedExpired: typeof previous
         try {
           const details = accountPresentation(await this.invoke(item.id,'profile',connection,signal))
           signal.throwIfAborted()
           checkGrant?.()
           if (previous && details.platformId !== previous.platformId) throw Error('必须使用原平台账号')
-          if (state.rows.some(row=>row.id !== connection.id && row.platformId===details.platformId)) throw Error('此账号已登录')
-          const next = {...connection,...details,...(previous?.syncLikes?{syncLikes:true}:{}),...(binding ? {binding} : {})}
-          if (previous) state.rows[state.rows.indexOf(previous)] = next
+          replacedExpired = !previous ? state.rows.find(row=>row.expired && row.platformId===details.platformId) : undefined
+          const targetRow = previous ?? replacedExpired
+          if (state.rows.some(row=>row !== targetRow && row.id !== connection.id && row.platformId===details.platformId)) throw Error('此账号已登录')
+          const next = {...connection,...details,...(targetRow?.syncLikes?{syncLikes:true}:{}),...(binding ? {binding} : {})}
+          if (targetRow) state.rows[state.rows.indexOf(targetRow)] = next
           else state.rows.push(next)
           state.active = connection.id
           await saveAccounts(owner,state)
-        } catch { await pluginAccountVault.forget(owner,credential); throw Error('无法添加账号，请确认账号资料或是否已登录') }
+        } catch (err) {
+          await pluginAccountVault.forget(owner,credential)
+          if (err instanceof Error && (err.message === '必须使用原平台账号' || err.message === '此账号已登录' || /^未开启「.+?」权限/.test(err.message))) throw err
+          throw Error('无法添加账号，请确认账号资料或是否已登录')
+        }
         finally { this.provisional.delete(credential.id) }
         if (previous) await pluginAccountVault.forget(owner,previous.credential)
+        else if (replacedExpired) await pluginAccountVault.forget(owner,replacedExpired.credential)
       } else {
         const row = state.rows.find(entry=>entry.id === (id ?? state.active))
         if (!row) throw Error('找不到子账号')
