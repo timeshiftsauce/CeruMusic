@@ -89,6 +89,7 @@ import type { PluginDrawerSession } from '@common/pluginDrawer'
 import type { PluginWebDrawerSession } from '@common/pluginDrawer'
 import { pluginAccountItems, refreshPluginAccounts } from '@renderer/services/pluginAccounts'
 import {
+  extractPluginPlaylistDetails,
   handlePluginPlayback,
   markPluginQueueChanged,
   openPluginPlaylist,
@@ -657,7 +658,11 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
   }
   if (method === 'ui.navigation.open') {
     if (payload.page === 'playlist' && payload.ref) {
-      await openPluginPlaylist(router, payload.ref)
+      await openPluginPlaylist(
+        router,
+        payload.ref,
+        extractPluginPlaylistDetails(payload, payload.ref)
+      )
       return null
     }
     const paths = {
@@ -713,22 +718,34 @@ async function handle(request: any, signal?: AbortSignal): Promise<any> {
       if (!auth.isAuthenticated) throw new Error('请先登录澜音')
       const rows = await cloudSongListAPI.getUserSongLists()
       return {
-        items: rows.map((p) => ({
+        items: rows.map((p: any) => ({
           ref: { id: p.id, location: 'cloud' },
           name: p.name,
           ...(p.describe ? { description: p.describe } : {}),
+          ...(typeof p.songCount === 'number' ? { trackCount: p.songCount } : {}),
           writable: true
         })),
         totalEstimate: rows.length
       }
     }
     const rows = unwrap(await songListAPI.getAll()) as any[]
+    const counts = await Promise.all(
+      rows.map(async (p: any) => {
+        if (typeof p.songCount === 'number') return p.songCount
+        try {
+          const res = await songListAPI.getSongCount(p.id)
+          return res?.success && typeof res.data === 'number' ? res.data : undefined
+        } catch {
+          return undefined
+        }
+      })
+    )
     return {
-      items: rows.map((p: any) => ({
+      items: rows.map((p: any, index: number) => ({
         ref: { id: p.id, location: 'local' },
         name: p.name,
         ...(p.description ? { description: p.description } : {}),
-        ...(typeof p.songCount === 'number' ? { trackCount: p.songCount } : {}),
+        ...(typeof counts[index] === 'number' ? { trackCount: counts[index] } : {}),
         writable: true
       })),
       totalEstimate: rows.length

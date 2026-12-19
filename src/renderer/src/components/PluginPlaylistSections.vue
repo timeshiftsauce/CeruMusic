@@ -75,7 +75,14 @@ watch(
 </template>
 
 <style scoped>
+.plugin-playlist-sections {
+  min-width: 0;
+  max-width: 100%;
+}
 .plugin-playlist-section {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: clip;
   margin-top: 32px;
   scroll-margin-top: 24px;
   outline: none;

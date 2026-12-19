@@ -744,7 +744,7 @@ const fetchNetworkPlaylistSongs = async (reset = false) => {
           author: result.info.author || playlistInfo.value.author,
           cover: currentCover || result.info.img || '',
           total: Number(apiTotal || result.info.total || playlistInfo.value.total || 0),
-          desc: result.info.desc || ''
+          desc: result.info.desc || playlistInfo.value.desc || ''
         }
       }
 

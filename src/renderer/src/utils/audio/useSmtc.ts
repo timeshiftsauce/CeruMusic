@@ -179,31 +179,28 @@ class MediaSessionController {
       let coverUrl = metadata.artworkUrl
       let hiresApplied = false
       const hiresOn = hiresCoverEnabled()
-      if (hiresOn && metadata.songInfo) {
-        // 关键：传给高清转换的必须是「上游 CDN 原链接」。
-        // artworkUrl 是显示用的 blob:/file:，绝不能当作上游 URL ——
-        // 优先用显式透传的 sourceArtworkUrl，其次才是 songInfo.img（插件记录里
-        // 也可能存了真实 CDN 地址）。两者都没有时放弃高清，直接用原封面。
-        const upstreamUrl = pickUpstreamArtworkUrl(metadata)
+      if (hiresOn && metadata.songInfo && metadata.songInfo.source !== 'local') {
+        // 关键：传给高清转换的必须是「上游 CDN 原链接」或空串（供支持按 songInfo 反查的插件自行取高清封面）。
+        // artworkUrl 常是显示用的 blob:/file:，绝不能当作上游 URL ——
+        // 优先用显式透传的 sourceArtworkUrl，其次才是 songInfo.img。
+        const upstreamUrl = pickUpstreamArtworkUrl(metadata) || ''
         console.log(
           `[SMTC-高清] 开关=开启 歌曲「${metadata.title || '未知歌曲'}」` +
-            ` 上游原链接=${upstreamUrl || '（无，放弃高清）'}`
+            ` 上游原链接=${upstreamUrl || '（无缓存原链，交由插件按歌曲信息解析）'}`
         )
-        if (upstreamUrl) {
-          const hiresUrl = await resolveHiresArtwork(metadata.songInfo, upstreamUrl)
-          if (revision !== this.metadataRevision) {
-            console.log('[SMTC-高清] 结果已过期（期间切歌），丢弃')
-            return
-          }
-          if (hiresUrl && hiresUrl !== upstreamUrl) {
-            coverUrl = hiresUrl
-            hiresApplied = true
-            console.log(`[SMTC-高清] ✅ 插件返回高清：${hiresUrl}`)
-          } else if (hiresUrl) {
-            console.log('[SMTC-高清] 插件返回与上游相同，视为无可升级 → 用原封面')
-          } else {
-            console.log('[SMTC-高清] ⚠️ 插件未返回高清（未实现/取不到/出错）→ 回落原封面')
-          }
+        const hiresUrl = await resolveHiresArtwork(metadata.songInfo, upstreamUrl)
+        if (revision !== this.metadataRevision) {
+          console.log('[SMTC-高清] 结果已过期（期间切歌），丢弃')
+          return
+        }
+        if (hiresUrl && hiresUrl !== upstreamUrl) {
+          coverUrl = hiresUrl
+          hiresApplied = true
+          console.log(`[SMTC-高清] ✅ 插件返回高清：${hiresUrl}`)
+        } else if (hiresUrl) {
+          console.log('[SMTC-高清] 插件返回与上游相同，视为无可升级 → 用原封面')
+        } else {
+          console.log('[SMTC-高清] ⚠️ 插件未返回高清（未实现/取不到/出错）→ 回落原封面')
         }
       } else if (!hiresOn) {
         console.log(

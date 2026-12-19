@@ -279,7 +279,7 @@ defineExpose({ deliverSpectrum, transition })
 </script>
 
 <style scoped>
-.plugin-component-surface { position: relative; height: 100%; min-height: 0; }
-.component-root { width: 100%; height: 100%; min-height: 0; }
+.plugin-component-surface { position: relative; height: 100%; min-width: 0; min-height: 0; }
+.component-root { width: 100%; height: 100%; min-width: 0; min-height: 0; }
 .component-error { position: absolute; inset: 12px 16px auto; padding: 12px; border-radius: 8px; background: var(--td-error-color-1); color: var(--td-error-color); }
 </style>

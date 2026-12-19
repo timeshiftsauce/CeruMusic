@@ -37,7 +37,7 @@ async function load(){
 }
 async function open(item:ContentEntity){
   try{
-    if(item.ref.kind==='playlist')await openPluginPlaylist(router,item.ref,{title:item.title,author:item.playlist?.author,description:item.playlist?.description,total:item.playlist?.trackCount})
+    if(item.ref.kind==='playlist')await openPluginPlaylist(router,item.ref,{title:item.title,author:item.playlist?.author,cover:item.playlist?.artworkUrl||item.metadata?.artworkUrl,description:item.playlist?.description,total:item.playlist?.trackCount})
     else await handlePluginPlayback('music.play',[[item]])
   }catch(cause){MessagePlugin.error(cause instanceof Error?cause.message:'无法打开平台资源')}
 }

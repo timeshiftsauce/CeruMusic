@@ -268,24 +268,106 @@ export async function handlePluginPlayback(method: string, args: unknown[], plug
   return null
 }
 
+export interface PluginPlaylistNavigationDetails {
+  title?: string
+  author?: string
+  cover?: string
+  total?: number | string
+  description?: string
+}
+
+function sanitizePlaylistCoverUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 4096) return undefined
+  try {
+    const parsed = new URL(trimmed)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function sanitizePlaylistText(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed ? trimmed.slice(0, maxLen) : undefined
+}
+
+/** Extract deterministic playlist display metadata from `ui.navigation.open` payload or `ref.data`. */
+export function extractPluginPlaylistDetails(
+  payload?: unknown,
+  ref?: ResourceRef
+): PluginPlaylistNavigationDetails {
+  const top =
+    payload && typeof payload === 'object' && !Array.isArray(payload)
+      ? (payload as Record<string, unknown>)
+      : {}
+  const nested =
+    top.details && typeof top.details === 'object' && !Array.isArray(top.details)
+      ? (top.details as Record<string, unknown>)
+      : {}
+  const refData =
+    ref?.data && typeof ref.data === 'object' && !Array.isArray(ref.data)
+      ? (ref.data as Record<string, unknown>)
+      : {}
+
+  const title = sanitizePlaylistText(
+    nested.title ?? top.title ?? refData.title ?? refData.name,
+    300
+  )
+  const author = sanitizePlaylistText(nested.author ?? top.author ?? refData.author, 200)
+  const cover = sanitizePlaylistCoverUrl(
+    nested.cover ??
+      nested.artworkUrl ??
+      top.cover ??
+      top.artworkUrl ??
+      refData.cover ??
+      refData.artworkUrl
+  )
+  const description = sanitizePlaylistText(
+    nested.description ?? top.description ?? refData.description ?? refData.desc,
+    2000
+  )
+  const rawTotal =
+    nested.total ??
+    nested.trackCount ??
+    top.total ??
+    top.trackCount ??
+    refData.total ??
+    refData.trackCount
+  const numericTotal =
+    typeof rawTotal === 'number' || typeof rawTotal === 'string' ? Number(rawTotal) : NaN
+  const total =
+    Number.isFinite(numericTotal) && numericTotal > 0 ? Math.floor(numericTotal) : undefined
+
+  return {
+    ...(title ? { title } : {}),
+    ...(author ? { author } : {}),
+    ...(cover ? { cover } : {}),
+    ...(total !== undefined ? { total } : {}),
+    ...(description ? { description } : {})
+  }
+}
+
 /** Standard playlist navigation. Platform-specific playlist metadata stays with the provider. */
 export async function openPluginPlaylist(
   router: Router,
   ref: ResourceRef,
-  details: {
-    title?: string
-    author?: string
-    cover?: string
-    total?: number | string
-    description?: string
-  } = {}
+  details: PluginPlaylistNavigationDetails = {}
 ): Promise<void> {
   assertResourceRef(ref)
   if (ref.kind !== 'playlist') throw new Error('只能打开歌单资源')
+  const mergedDetails = {
+    ...extractPluginPlaylistDetails(undefined, ref),
+    ...Object.fromEntries(
+      Object.entries(details).filter(([, val]) => val !== undefined && val !== '')
+    )
+  }
   await router.push({
     name: 'list',
     params: { id: ref.id },
-    query: { ...details, source: ref.providerId, resourceRef: JSON.stringify(ref) }
+    query: { ...mergedDetails, source: ref.providerId, resourceRef: JSON.stringify(ref) }
   })
 }
 

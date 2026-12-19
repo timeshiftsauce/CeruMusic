@@ -359,7 +359,7 @@ function checkGuide() {
       </div>
     </t-aside>
 
-    <t-layout style="flex: 1">
+    <t-layout style="flex: 1; min-width: 0">
       <t-content>
         <div class="content">
           <!-- Header -->
@@ -526,7 +526,7 @@ function checkGuide() {
 
 .home-container {
   height: calc(100vh - var(--play-bottom-height));
-  overflow-y: hidden;
+  overflow: hidden;
   position: relative;
 }
 
@@ -656,6 +656,7 @@ function checkGuide() {
 
 :deep(.t-layout__content) {
   height: 100%;
+  min-width: 0;
   display: flex;
 }
 
@@ -669,6 +670,7 @@ function checkGuide() {
 
   display: flex;
   flex: 1;
+  min-width: 0;
   flex-direction: column;
 
   .header {
@@ -699,6 +701,7 @@ function checkGuide() {
       --end-button-size: max(2rem, var(--td-comp-size-m, 32px));
       display: flex;
       flex: 1;
+      min-width: 0;
       position: relative;
       align-items: center;
       column-gap: 0.25rem;
@@ -954,6 +957,7 @@ function checkGuide() {
 
   .mainContent {
     flex: 1;
+    min-width: 0;
     // overflow-y: auto;
     overflow: hidden;
     position: relative;

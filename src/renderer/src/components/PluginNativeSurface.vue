@@ -123,7 +123,19 @@ onBeforeUnmount(() => {
         v-if="section.layout === 'grid'"
         :items="cards(section)"
         :disabled="isBusy(section.onOpen)"
-        @open="(index) => run(section.onOpen, { ref: section.items[index].ref })"
+        @open="
+          (index) =>
+            run(section.onOpen, {
+              ref: section.items[index].ref,
+              title: section.items[index].title,
+              author: section.items[index].playlist?.author,
+              cover:
+                section.items[index].playlist?.artworkUrl ||
+                section.items[index].metadata?.artworkUrl,
+              total: section.items[index].playlist?.trackCount,
+              description: section.items[index].playlist?.description
+            })
+        "
       >
         <template v-if="section.itemActions?.length" #actions="{ index }">
           <t-dropdown trigger="click">

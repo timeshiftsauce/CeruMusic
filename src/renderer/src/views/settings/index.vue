@@ -776,12 +776,15 @@ h1 {
 }
 .panel-content {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 4px 40px 40px;
   scrollbar-gutter: stable both-edges;
 }
 .section-container {
+  min-width: 0;
   max-width: 960px;
   margin: 0 auto;
 }

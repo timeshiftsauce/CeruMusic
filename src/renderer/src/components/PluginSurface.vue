@@ -88,6 +88,7 @@ watch(
 <style scoped>
 .plugin-surface {
   height: 100%;
+  min-width: 0;
   min-height: 0;
   width: 100%;
 }

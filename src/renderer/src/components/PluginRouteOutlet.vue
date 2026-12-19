@@ -12,4 +12,14 @@ const available = computed(() => activePluginContributions.value.some(plugin =>
     <p v-if="!available" role="status">{{ contributionsLoaded ? '插件页面不可用' : '正在加载插件页面…' }}</p>
   </div>
 </template>
-<style scoped>.plugin-route-outlet { width: 100%; height: 100%; min-height: 240px; }</style>
+<style scoped>
+.plugin-route-outlet {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 240px;
+  contain: inline-size;
+  overflow: hidden;
+}
+</style>

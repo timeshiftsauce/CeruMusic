@@ -47,7 +47,9 @@ watch([active, parking, available], ([selected, park, allowed]) => {
     if (current) kept.splice(kept.indexOf(current), 1)
     const page = current ?? { ...selected, element: markRaw(document.createElement('div')) }
     if (!current) {
+      page.element.style.width = '100%'
       page.element.style.height = '100%'
+      page.element.style.minWidth = '0'
       park.append(page.element)
     }
     kept.push(page)

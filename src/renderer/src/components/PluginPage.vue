@@ -24,4 +24,13 @@ const view = computed(() => plugin.value?.descriptor.views.find((item: {id:strin
     <p v-else role="status">{{ contributionsLoaded ? '页面不可用，请检查该插件是否启用。' : '正在加载插件页面…' }}</p>
   </section>
 </template>
-<style scoped>.plugin-page{height:100%;min-height:240px;width:100%}</style>
+<style scoped>
+.plugin-page {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 240px;
+  contain: inline-size;
+}
+</style>

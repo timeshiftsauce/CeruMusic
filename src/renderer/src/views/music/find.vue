@@ -507,13 +507,15 @@ onDeactivated(() => {
   padding-bottom: 0;
   width: 100%;
   height: 100%;
-  overflow-y: hidden;
+  min-width: 0;
+  overflow: hidden;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
 
   :deep(.find-tabs) {
     flex: 1;
+    min-width: 0;
     min-height: 0;
     overflow: hidden;
     & > *,
@@ -526,10 +528,12 @@ onDeactivated(() => {
     .n-tabs-pane-wrapper {
       padding: 0;
       flex: 1;
+      min-width: 0;
       min-height: 0;
       .find-tab-pane {
         height: 100%;
         overflow-y: auto;
+        overflow-x: hidden;
       }
       .songlist-tab-pane {
         height: 100%;
@@ -537,6 +541,7 @@ onDeactivated(() => {
         padding: 0 !important;
       }
       .plugin-tab-pane {
+        min-width: 0;
         min-height: 0;
         overflow: hidden;
 

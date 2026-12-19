@@ -511,6 +511,7 @@ onBeforeUnmount(() => {
 .plugin-web-surface {
   position: relative;
   height: 100%;
+  min-width: 0;
   min-height: 0;
 }
 iframe {
