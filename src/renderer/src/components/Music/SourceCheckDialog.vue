@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { NButton, NEmpty, NModal, NProgress, NScrollbar, NSpace, NTag } from 'naive-ui'
 import type { MusicItem } from '@common/musicItem'
-import { planSourceSwaps, type SourceSwap } from '@common/playlistSourceSwaps'
+import type { SourceSwap } from '@common/playlistSourceSwaps'
+import { applyPlaylistSourceSwaps } from '@renderer/utils/audio/playlistSourceWriteback'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { usePlaylistSourceCheck } from '@renderer/composables/usePlaylistSourceCheck'
@@ -99,31 +100,17 @@ function reasonText(result: SongCheckResult) {
   return [...notes, detail, ...probeErrors].filter(Boolean).join('；')
 }
 
-async function writeBack(songs: MusicItem[], swaps: SourceSwap[]) {
-  const plan = planSourceSwaps(songs, swaps)
+async function writeBack(swaps: SourceSwap[]) {
+  const { snapshot, plan } = await applyPlaylistSourceSwaps(props.playlistId, swaps)
   const applied = plan.outcomes.filter((outcome) => outcome.applied)
   if (!applied.length) {
     MessagePlugin.warning('没有可应用的换源（可能是歌单已有变动）')
     return
   }
-  const response = await desktopBridge.api.songList.replaceSongs(props.playlistId, plan.songs)
-  if (!response?.success) throw new Error(response?.error || '写回歌单失败')
-  undoSnapshot.value = songs
+  undoSnapshot.value = snapshot
   appliedKeys.value = new Set([...appliedKeys.value, ...applied.map((outcome) => outcome.key)])
   emit('applied', plan.songs)
   MessagePlugin.success(`已为 ${applied.length} 首歌更换音源`)
-}
-
-async function currentSongs() {
-  try {
-    const response = await desktopBridge.api.songList.getSongs(props.playlistId)
-    if (response?.success && Array.isArray(response.data) && response.data.length) {
-      return structuredClone(response.data) as MusicItem[]
-    }
-  } catch {
-    // 重新拉取失败时退回调用时快照
-  }
-  return structuredClone(props.songs)
 }
 
 function swapsFor(results: SongCheckResult[]) {
@@ -134,7 +121,7 @@ function swapsFor(results: SongCheckResult[]) {
 
 async function applyAll() {
   try {
-    await writeBack(await currentSongs(), swapsFor(pendingSwitches.value))
+    await writeBack(swapsFor(pendingSwitches.value))
   } catch (error) {
     MessagePlugin.error((error as Error)?.message || '应用换源失败')
   }
@@ -142,7 +129,7 @@ async function applyAll() {
 
 async function applyOne(result: SongCheckResult) {
   try {
-    await writeBack(await currentSongs(), swapsFor([result]))
+    await writeBack(swapsFor([result]))
   } catch (error) {
     MessagePlugin.error((error as Error)?.message || '应用换源失败')
   }
