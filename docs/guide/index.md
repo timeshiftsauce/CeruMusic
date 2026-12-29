@@ -4,7 +4,7 @@
 
 ## 1. 软件下载
 
-​ 由于我们团队都是个人开发者原因 暂时无能力部署到 `OSS` 承担高下载量的能力，供大家下载只能通过[Github](https://github.com/timeshiftsauce/CeruMusic)下载安装使用
+​ 可直接前往站内 [下载中心](/download) 获取最新安装包（支持自动识别系统架构与 GitHub 代理节点并发测速优选），也可在 [GitHub Releases](https://github.com/timeshiftsauce/CeruMusic/releases) 查看历史版本产物。Android 与 iOS 移动端由下载中心实时检测发布状态（未发布版本时显示待定）。
 
 ### Window 安装
 
@@ -45,7 +45,7 @@ _要是还有问题可自行在搜索引擎查询由于 。`apple`官方证书�
 
 ![澜音 v2 插件管理](/plugins/v2/desktop-plugins.png)
 
-*开发界面示意，展示文档演示插件。*
+_开发界面示意，展示文档演示插件。_
 
 要编写自己的插件，可以从 [v3 入门教程](/guide/plugins/v3/)或 [v2 入门教程](/guide/plugins/v2/quick-start)开始。插件版本和旧格式的导入方式见[兼容说明](/guide/plugins/v3/migration)。
 

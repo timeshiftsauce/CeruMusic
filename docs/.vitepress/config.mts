@@ -31,9 +31,7 @@ const pluginV3Sidebar = {
     {
       text: '插件生命周期',
       collapsed: true,
-      items: [
-        { text: '逐个理解生命周期回调', link: '/guide/plugins/v3/lifecycle' }
-      ]
+      items: [{ text: '逐个理解生命周期回调', link: '/guide/plugins/v3/lifecycle' }]
     },
     {
       text: '操作 Hook 与事件',
@@ -136,7 +134,10 @@ const pluginSidebar = {
           collapsed: true,
           items: [
             { text: '1. 创建工程', link: '/guide/plugins/v2/tutorial-navidrome/' },
-            { text: '2. 连接、认证与保存', link: '/guide/plugins/v2/tutorial-navidrome/connection' },
+            {
+              text: '2. 连接、认证与保存',
+              link: '/guide/plugins/v2/tutorial-navidrome/connection'
+            },
             { text: '3. 完成 Vue 连接页', link: '/guide/plugins/v2/tutorial-navidrome/surface' },
             { text: '4. 搜索、播放与歌词', link: '/guide/plugins/v2/tutorial-navidrome/provider' },
             { text: '5. 验证并安装', link: '/guide/plugins/v2/tutorial-navidrome/release' }
@@ -266,6 +267,7 @@ export default defineConfig({
     logo: '/logo.svg',
     nav: [
       { text: '首页', link: '/' },
+      { text: '下载应用', link: '/download' },
       { text: '使用文档', link: '/guide/' },
       {
         text: '插件开发',
@@ -279,12 +281,21 @@ export default defineConfig({
     ],
 
     sidebar: {
-      '/guide/plugins/v3/': [pluginV3Sidebar, { ...pluginSidebar, collapsed: true }, legacyPluginSidebar],
-      '/guide/plugins/v2/': [{ ...pluginV3Sidebar, collapsed: true }, pluginSidebar, legacyPluginSidebar],
+      '/guide/plugins/v3/': [
+        pluginV3Sidebar,
+        { ...pluginSidebar, collapsed: true },
+        legacyPluginSidebar
+      ],
+      '/guide/plugins/v2/': [
+        { ...pluginV3Sidebar, collapsed: true },
+        pluginSidebar,
+        legacyPluginSidebar
+      ],
       '/': [
         {
           text: 'CeruMusic',
           items: [
+            { text: '下载客户端', link: '/download' },
             { text: '安装教程', link: '/guide/' },
             {
               text: '使用教程',

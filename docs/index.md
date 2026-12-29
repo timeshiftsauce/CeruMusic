@@ -11,8 +11,7 @@ hero:
   actions:
     - theme: brand
       text: 下载应用
-      link: https://ceru.shiqianjiang.cn/#download
-      target: _blank
+      link: /download
     - theme: alt
       text: 使用文档
       link: /guide/
