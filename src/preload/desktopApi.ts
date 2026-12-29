@@ -145,7 +145,7 @@ export const desktopApi = {
       ipcRenderer.invoke('plugin:guest-set-permissions', pluginId, guestId, keys),
     hookControls: (change?:import('../common/pluginHookControls').HookControlChange) => ipcRenderer.invoke('plugin:hook-controls',change),
     hookSnapshot: () => ipcRenderer.invoke('plugin:hook-snapshot'),
-    trackLike: (id:string,input:unknown,location:string) => ipcRenderer.invoke('plugin:track-like',id,input,location),
+    trackLike: (id:string,input:unknown,location:string,owner?:{pluginId:string;providerId:string;id:string}|null) => ipcRenderer.invoke('plugin:track-like',id,input,location,owner),
     playlistCreate: (id:string,input:unknown) => ipcRenderer.invoke('plugin:playlist-create',id,input),
     playlistDelete: (id:string,input:unknown) => ipcRenderer.invoke('plugin:playlist-delete',id,input),
     playlistExport: (id:string,input:unknown) => ipcRenderer.invoke('plugin:playlist-export',id,input),

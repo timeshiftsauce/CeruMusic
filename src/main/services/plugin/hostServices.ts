@@ -15,7 +15,7 @@ import {
 } from 'electron'
 import { createShareDescriptor, readShareDescriptor } from './sharing'
 import { callPluginUI } from './uiBridge'
-import { libraryBus, sharingBus, linkBus, notificationBus, windowBus } from './operations/bus'
+import { libraryBus, sharingBus, linkBus, notificationBus, windowBus, runTrackLikeOperation } from './operations/bus'
 import { operationTrack } from './operations/track'
 import { listOperationTools, operationTool, toolInput } from '@shiqianjiang/ceru-plugin-core/contract'
 
@@ -68,22 +68,48 @@ export class HostServices {
   ): Promise<boolean> {
     signal.throwIfAborted()
     let appliedLiked: boolean | undefined
-    const outcome = await libraryBus.run(
-      'track.like',
-      input,
-      { kind: 'plugin', pluginId, runtime: 3 },
-      async (selected) => {
-        if (!('liked' in selected)) throw Error('无效的收藏操作')
-        signal.throwIfAborted()
-        const same =
-          selected.track.ref.providerId === input.track.ref.providerId &&
-          selected.track.ref.id === input.track.ref.id
-        const original = same ? originalSong : undefined
-        if (!original) toolInput('track.like', selected)
-        await callPluginUI(this.owner(), 'operation.applyFavorite', { ...selected, original }, signal)
-        appliedLiked = selected.liked
-      }
-    )
+    const rawRef = (originalSong as any)?.pluginResource
+    const owner =
+      input.track.ref.providerId === 'private' &&
+      rawRef &&
+      typeof rawRef.pluginId === 'string' &&
+      rawRef.pluginId &&
+      typeof rawRef.providerId === 'string' &&
+      rawRef.providerId &&
+      rawRef.id != null
+        ? {
+            pluginId: rawRef.pluginId,
+            providerId: rawRef.providerId,
+            id: String(rawRef.id)
+          }
+        : null
+    const executeLike = async (
+      selected: import('@shiqianjiang/ceru-plugin-sdk').OperationInputs[import('@shiqianjiang/ceru-plugin-sdk').LibraryOperationName]
+    ) => {
+      if (!('liked' in selected)) throw Error('无效的收藏操作')
+      signal.throwIfAborted()
+      const same =
+        selected.track.ref.providerId === input.track.ref.providerId &&
+        selected.track.ref.id === input.track.ref.id
+      const original = same ? originalSong : undefined
+      if (!original) toolInput('track.like', selected)
+      await callPluginUI(this.owner(), 'operation.applyFavorite', { ...selected, original }, signal)
+      appliedLiked = selected.liked
+    }
+    const outcome =
+      typeof runTrackLikeOperation === 'function'
+        ? await runTrackLikeOperation(
+            input,
+            { kind: 'plugin', pluginId, runtime: 3 },
+            executeLike,
+            owner
+          )
+        : await libraryBus.run(
+            'track.like',
+            input,
+            { kind: 'plugin', pluginId, runtime: 3 },
+            executeLike
+          )
     signal.throwIfAborted()
     if (outcome.prevented || appliedLiked === undefined) return !input.liked
     return appliedLiked

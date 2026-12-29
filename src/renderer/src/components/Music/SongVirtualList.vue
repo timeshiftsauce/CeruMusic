@@ -331,7 +331,18 @@ import { desktopBridge } from '@renderer/services/desktopBridge'
 import { songKey } from '@common/musicItem'
 import { queueSongsNext } from '@renderer/utils/playlist/playlistManager'
 import { runTrackLike } from '@renderer/plugin/operations'
-import { favoriteChanged,applyTrackFavorite } from '@renderer/services/trackFavorites'
+import {
+  favoriteChanged,
+  applyTrackFavorite,
+  buildUiLikedKeySet,
+  matchesUiLikedSet,
+  applyFavoriteChangeToUiSet,
+  type FavoriteChangeDetail
+} from '@renderer/services/trackFavorites'
+import {
+  isActivePluginAccountConnection,
+  pluginConnections
+} from '@renderer/services/pluginAccounts'
 import { getQualityDisplayName } from '@common/utils/quality'
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import {
@@ -1088,7 +1099,7 @@ const loadFavorites = async () => {
     }
     const songsRes = await songListAPI.getSongs(id)
     if (songsRes.success && Array.isArray(songsRes.data)) {
-      likedSet.value = new Set(songsRes.data.map(songKey))
+      likedSet.value = buildUiLikedKeySet(songsRes.data, isActivePluginAccountConnection)
     }
   } catch (e) {
     console.error('加载“我的喜欢”失败:', e)
@@ -1100,14 +1111,17 @@ const handlePlaylistUpdated = async () => {
   await loadFavorites()
 }
 
-const isLiked = (song: Song) => likedSet.value.has(songKey(song))
+const isLiked = (song: Song) =>
+  matchesUiLikedSet(likedSet.value, song, isActivePluginAccountConnection)
 
 const onFavoriteChanged = (event:Event) => {
-  const {id,identity,liked}=(event as CustomEvent).detail
-  favoritesId.value=id
-  if (liked) likedSet.value.add(identity)
-  else likedSet.value.delete(identity)
+  const detail = (event as CustomEvent<FavoriteChangeDetail>).detail
+  favoritesId.value = detail.id
+  applyFavoriteChangeToUiSet(likedSet.value, detail)
 }
+watch(pluginConnections, () => {
+  void loadFavorites()
+})
 onMounted(()=>favoriteChanged.addEventListener('change',onFavoriteChanged))
 onUnmounted(()=>favoriteChanged.removeEventListener('change',onFavoriteChanged))
 const onToggleLike = async (song:Song) => {

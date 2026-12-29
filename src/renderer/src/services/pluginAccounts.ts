@@ -1,4 +1,5 @@
 import { desktopBridge } from '@renderer/services/desktopBridge'
+import { isPublicTrackRef } from '@common/musicItem'
 import { computed, shallowRef } from 'vue'
 import type { AccountSummary,ResourceRef } from '@shiqianjiang/ceru-plugin-sdk'
 import { MessagePlugin } from '@renderer/plugin/notifications'
@@ -19,15 +20,59 @@ export const pluginAccountItems = computed(() =>
 export const pluginAccountSummaries = shallowRef<Record<string, AccountSummary>>({})
 export const pluginConnections = shallowRef<Record<string,{active:string|null;rows:{id:string;expired?:boolean;syncLikes?:boolean;summary:AccountSummary}[]}>>({})
 export const accountLikesRevision=shallowRef(0)
-export async function syncPlatformLike(song:{pluginResource?:ResourceRef}|unknown,liked:boolean){
-  const ref=(song as {pluginResource?:ResourceRef})?.pluginResource
-  if(!ref || ref.kind!=='track')return
-  const target=pluginAccountItems.value.find(item=>item.runtime===3 && item.ownerId===ref.pluginId && item.capabilities?.includes('likes') && item.providers?.includes(ref.providerId))
-  if(!target)return
-  const state=pluginConnections.value[target.key],row=state?.rows.find(entry=>entry.id===state.active && entry.syncLikes && !entry.expired)
-  if(!row || (ref.connectionId!==undefined && ref.connectionId!==row.id))return
-  try{await desktopBridge.api.plugins.accountLikes(target.pluginId,target.id,row.id,liked,{kind:'track',pluginId:ref.pluginId,providerId:ref.providerId,id:ref.id,connectionId:row.id});accountLikesRevision.value++}
-  catch{MessagePlugin.warning('本地收藏已更新，平台同步未确认成功')}
+export function isActivePluginAccountConnection(
+  pluginId: string,
+  providerId: string,
+  connectionId: string
+): boolean {
+  if (!pluginId || !providerId || !connectionId) return false
+  return pluginAccountItems.value.some(
+    (item) =>
+      item.runtime === 3 &&
+      item.ownerId === pluginId &&
+      item.providers?.includes(providerId) &&
+      pluginConnections.value[item.key]?.active === connectionId
+  )
+}
+export async function syncPlatformLike(song:{pluginResource?:ResourceRef;source?:string;songmid?:string|number}|unknown,liked:boolean){
+  const item = (song && typeof song === 'object' ? song : {}) as {
+    pluginResource?: ResourceRef
+    source?: string
+    songmid?: string | number
+  }
+  const ref = item.pluginResource
+  if (ref && ref.kind !== 'track') return
+  const publicTrack = !ref || isPublicTrackRef(ref)
+  const providerId = String(ref?.providerId ?? item.source ?? '').trim()
+  const trackId = String(ref?.id ?? item.songmid ?? '').trim()
+  if (!providerId || providerId === 'local' || providerId === 'private' || !trackId) return
+  const targets = pluginAccountItems.value.filter(
+    (account) =>
+      account.runtime === 3 &&
+      account.capabilities?.includes('likes') &&
+      account.providers?.includes(providerId) &&
+      (publicTrack || account.ownerId === ref?.pluginId)
+  )
+  for (const target of targets) {
+    const state = pluginConnections.value[target.key]
+    const row = state?.rows.find(
+      (entry) => entry.id === state.active && entry.syncLikes && !entry.expired
+    )
+    if (!row || (!publicTrack && ref?.connectionId !== undefined && ref.connectionId !== row.id))
+      continue
+    try {
+      await desktopBridge.api.plugins.accountLikes(target.pluginId, target.id, row.id, liked, {
+        kind: 'track',
+        pluginId: target.ownerId,
+        providerId,
+        id: trackId,
+        connectionId: row.id
+      })
+      accountLikesRevision.value++
+    } catch {
+      MessagePlugin.warning('本地收藏已更新，平台同步未确认成功')
+    }
+  }
 }
 const revisions = new Map<string, number>()
 

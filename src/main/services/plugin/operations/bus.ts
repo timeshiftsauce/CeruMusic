@@ -436,6 +436,55 @@ export const libraryBus = new OperationEngine(
   blocked,
   report
 )
+export interface FavoritePrivateOwner {
+  readonly pluginId: string
+  readonly providerId: string
+  readonly id: string
+}
+const privateFavoriteHandles = new Map<string, FavoritePrivateOwner>()
+export function lookupPrivateFavoriteHandle(handleId: string): FavoritePrivateOwner | undefined {
+  return privateFavoriteHandles.get(handleId)
+}
+export async function runTrackLikeOperation(
+  input: import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['track.like'],
+  source: OperationSource,
+  localDefault: (
+    value: import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['track.like']
+  ) => Promise<void>,
+  owner?: FavoritePrivateOwner | null
+): Promise<{ prevented: boolean; handledBy: string[] }> {
+  const ref = input?.track?.ref
+  const validOwner =
+    owner &&
+    ref?.kind === 'track' &&
+    ref.providerId === 'private' &&
+    /^[a-f0-9-]{32,36}$/i.test(ref.id) &&
+    typeof owner.pluginId === 'string' &&
+    owner.pluginId.length > 0 &&
+    owner.pluginId.length <= 256 &&
+    typeof owner.providerId === 'string' &&
+    owner.providerId !== 'private' &&
+    owner.providerId !== 'local' &&
+    /^[\w.-]{1,128}$/.test(owner.providerId) &&
+    typeof owner.id === 'string' &&
+    owner.id.length > 0 &&
+    owner.id.length <= 512
+      ? { pluginId: owner.pluginId, providerId: owner.providerId, id: owner.id }
+      : null
+  const handleId = validOwner ? ref!.id : null
+  if (handleId && validOwner) privateFavoriteHandles.set(handleId, validOwner)
+  try {
+    return await (libraryBus.run as any)(
+      'track.like',
+      input,
+      source,
+      localDefault,
+      handleId && validOwner ? { privateTracks: { [handleId]: validOwner } } : undefined
+    )
+  } finally {
+    if (handleId) privateFavoriteHandles.delete(handleId)
+  }
+}
 export const routeBus = new OperationEngine<'router.navigate', RouteInput>(
   { 'router.navigate': { cancelable: true, hookTimeoutMs: 500 } },
   (_name, value) => {

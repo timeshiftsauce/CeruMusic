@@ -1439,3 +1439,61 @@ test('custom QR views isolate public state, reject invalid views and cancel with
     await expect(host.readySurface('login',opened.view.sessionId)).rejects.toThrow('已关闭')
   } finally {bridge.mockReset();await pluginService.uninstallPlugin(pluginId)}
 },15000)
+
+test('track.like unmasks private connection tracks only for their owning V3 plugin and restores the private handle on pass-through',async()=>{
+  const {runTrackLikeOperation}=await import('../operations/bus')
+  const makePlugin=(id:string)=>({
+    manifestVersion:3,
+    id,
+    name:id,
+    version:'1.0.0',
+    engines:{hostApi:'^3.0.0',logicRuntime:'ceru-js@1'},
+    entry:{logic:{module:'logic.main'}},
+    provides:{actions:[{id:'probe',title:'Probe'}]},
+    uses:{permissions:[
+      {key:'intercept',name:'library.intercept',reason:'同步红心'},
+      {key:'read',name:'library.read',reason:'读取红心完成事件'}
+    ]}
+  })
+  const makeCode=(manifest:ReturnType<typeof makePlugin>)=>'exports.manifest='+JSON.stringify(manifest)+`;exports.activate=ctx=>{
+    const hooks=[],events=[];
+    ctx.hooks.on('track.like',op=>{hooks.push([op.input.track.ref.providerId,op.input.track.ref.id,op.input.liked])});
+    ctx.events.on('track.like:done',ev=>{events.push([ev.input.track.ref.providerId,ev.input.track.ref.id,ev.input.liked,ev.handledBy])});
+    ctx.actions.register('probe',()=>({hooks,events}));
+  }`
+  const ownerAdded=await pluginService.addPlugin(makeCode(makePlugin('test.bodian-owner')),'bodian-owner.js')
+  const foreignAdded=await pluginService.addPlugin(makeCode(makePlugin('test.foreign-observer')),'foreign-observer.js')
+  const handle='f47ac10b-58cc-4372-a567-0e02b2c3d479'
+  const maskedInput={
+    track:{ref:{kind:'track' as const,providerId:'private',id:handle},title:'Mine',metadata:{artists:['世纪Official']}},
+    liked:true
+  }
+  const applied:unknown[]=[]
+  try {
+    for(const id of [ownerAdded.pluginId,foreignAdded.pluginId]){
+      await pluginService.setPluginEnabled(id,true)
+      pluginService.savePermissions(id,['intercept','read'])
+    }
+    const outcome=await runTrackLikeOperation(
+      maskedInput,
+      {kind:'ui',location:'player'},
+      async value=>{applied.push(value)},
+      {pluginId:'test.bodian-owner',providerId:'bd',id:'518940221'}
+    )
+    expect(outcome).toEqual({prevented:false,handledBy:[]})
+    expect(applied).toEqual([maskedInput])
+    const ownerProbe=await pluginService.getPluginById(ownerAdded.pluginId)!.invokeV2Action('probe',{})
+    const foreignProbe=await pluginService.getPluginById(foreignAdded.pluginId)!.invokeV2Action('probe',{})
+    expect(ownerProbe).toEqual({
+      hooks:[['bd','518940221',true]],
+      events:[['bd','518940221',true,[]]]
+    })
+    expect(foreignProbe).toEqual({
+      hooks:[['private',handle,true]],
+      events:[['private',handle,true,[]]]
+    })
+  } finally {
+    await pluginService.uninstallPlugin(ownerAdded.pluginId)
+    await pluginService.uninstallPlugin(foreignAdded.pluginId)
+  }
+})

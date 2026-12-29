@@ -19,8 +19,18 @@ import { trackMenuCapabilities } from '@renderer/services/trackMenuCapabilities'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { restoredSong, songKey, type MusicItem } from '@common/musicItem'
 import { runTrackLike } from '@renderer/plugin/operations'
-import { favoriteChanged,applyTrackFavorite } from '@renderer/services/trackFavorites'
-import { getQualityDisplayName } from '@common/utils/quality'
+import {
+  favoriteChanged,
+  applyTrackFavorite,
+  isUiTrackLiked,
+  matchesFavoriteChange,
+  type FavoriteChangeDetail
+} from '@renderer/services/trackFavorites'
+import {
+  isActivePluginAccountConnection,
+  pluginConnections
+} from '@renderer/services/pluginAccounts'
+import { getQualityDisplayName, normalizeTypes } from '@common/utils/quality'
 import {
   ref,
   computed,
@@ -88,7 +98,6 @@ import {
   FolderIcon
 } from 'tdesign-icons-vue-next'
 import _ from 'lodash'
-import { songListAPI } from '@renderer/api/songList'
 import { useDlnaStore } from '@renderer/store/dlna'
 import { crossfadeState, crossfadeManager } from '@renderer/utils/audio/crossfade'
 import CrossfadeHint from './CrossfadeHint.vue'
@@ -125,26 +134,25 @@ const refreshLikeState = async () => {
       likeState.value = false
       return
     }
-    if (!cachedFavoritesId) {
-      const favIdRes = await desktopBridge.api.songList.getFavoritesId()
-      cachedFavoritesId = (favIdRes && favIdRes.data) || null
-    }
-    if (!cachedFavoritesId) {
+    const current = restoredSong(list.value, userInfo.value, songInfo.value)
+    if (!current) {
       likeState.value = false
       return
     }
-    const hasRes = await songListAPI.hasSong(
+    const res = await isUiTrackLiked(
+      current,
       cachedFavoritesId,
-      userInfo.value.lastPlaySongKey || userInfo.value.lastPlaySongId
+      isActivePluginAccountConnection
     )
-    likeState.value = !!(hasRes.success && hasRes.data)
+    cachedFavoritesId = res.favoritesId
+    likeState.value = res.liked
   } catch {
     likeState.value = false
   }
 }
 
 watch(
-  () => userInfo.value.lastPlaySongKey || userInfo.value.lastPlaySongId,
+  () => [userInfo.value.lastPlaySongKey || userInfo.value.lastPlaySongId, pluginConnections.value],
   () => refreshLikeState()
 )
 onMounted(() => refreshLikeState())
@@ -644,10 +652,12 @@ const handleIdleChange = (idle: boolean) => {
 
 // 左侧操作：喜欢/取消喜欢（支持切换）
 const onFavoriteChanged = (event:Event) => {
-  const {id,identity,liked}=(event as CustomEvent).detail
-  cachedFavoritesId=id
-  const current=restoredSong(list.value,userInfo.value,songInfo.value)
-  if (current && songKey(current)===identity) likeState.value=liked
+  const detail = (event as CustomEvent<FavoriteChangeDetail>).detail
+  cachedFavoritesId = detail.id
+  const current = restoredSong(list.value, userInfo.value, songInfo.value)
+  if (current && matchesFavoriteChange(current, detail, isActivePluginAccountConnection)) {
+    likeState.value = detail.liked
+  }
 }
 onMounted(()=>favoriteChanged.addEventListener('change',onFavoriteChanged))
 onUnmounted(()=>favoriteChanged.removeEventListener('change',onFavoriteChanged))
@@ -827,7 +837,10 @@ const currentSourceQualities = computed<string[]>(() => {
   if (!canSwitchQuality.value) return []
   const src = (songInfo.value as any).source
   const sources = userInfo.value.supportedSources || {}
-  return sources[src]?.qualitys || []
+  const qualities: string[] = sources[src]?.qualitys || []
+  if (src !== 'tx' && src !== 'kg') return qualities
+  const available = new Set(normalizeTypes(songInfo.value.types))
+  return qualities.filter((quality) => available.has(quality))
 })
 
 // 当前歌曲使用的音质
@@ -862,7 +875,7 @@ const switchQuality = async (quality: string) => {
   const sameTrack = () => !isLoadingSong.value && songKey(songInfo.value) === key
 
   const hideLoading = MessagePlugin.loading({
-    content: `正在切换到${getQualityDisplayName(quality)}...`,
+    content: `正在切换到${getQualityDisplayName(quality, src)}...`,
     duration: 0
   })
   const closeLoading = () => {
@@ -889,7 +902,7 @@ const switchQuality = async (quality: string) => {
     userInfo.value.sourceQualityMap ??= {}
     userInfo.value.sourceQualityMap[src] = resolvedQuality
     if (userInfo.value.selectSources === src) userInfo.value.selectQuality = resolvedQuality
-    MessagePlugin.success(`已切换到${getQualityDisplayName(resolvedQuality)}`)
+    MessagePlugin.success(`已切换到${getQualityDisplayName(resolvedQuality, src)}`)
   } catch (error) {
     if (sameTrack()) MessagePlugin.error('切换音质失败：' + (error as Error).message)
   } finally {
@@ -980,13 +993,14 @@ const moreMenuOptions = computed(() => {
 
   if (currentSourceQualities.value.length > 0) {
     const cur = currentQuality.value
+    const source = songInfo.value.source
     opts.push({
-      label: cur ? `音质 · ${getQualityDisplayName(cur)}` : '音质',
+      label: cur ? `音质 · ${getQualityDisplayName(cur, source)}` : '音质',
       key: 'quality',
       icon: () => h(SoundIcon, { size: '16' }),
       disabled: !songInfo.value.songmid || switchingQuality.value || isLoadingSong.value,
       children: currentSourceQualities.value.map((q) => ({
-        label: getQualityDisplayName(q),
+        label: getQualityDisplayName(q, source),
         key: `quality:${q}`,
         icon:
           q === cur

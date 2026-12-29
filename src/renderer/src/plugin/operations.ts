@@ -173,6 +173,20 @@ export async function runTrackLike(song:SongList,liked:boolean,location:'player'
   if (!names.has('track.like')) {await apply(song,liked);return}
   const id=crypto.randomUUID(), {tracks,resolve}=selection([song],candidates)
   const input={track:tracks[0],liked}
+  const rawRef = song.pluginResource
+  const owner =
+    tracks[0].ref.providerId === 'private' &&
+    rawRef?.pluginId &&
+    rawRef.providerId &&
+    rawRef.providerId !== 'local' &&
+    rawRef.providerId !== 'private' &&
+    rawRef.id != null
+      ? {
+          pluginId: String(rawRef.pluginId),
+          providerId: String(rawRef.providerId),
+          id: String(rawRef.id)
+        }
+      : null
   let restore:(()=>Promise<boolean>)|undefined
   pending.set(id,{name:'track.like',run:async (value:OperationInputs['track.like'])=>{
     let target=resolve(value.track)
@@ -185,7 +199,7 @@ export async function runTrackLike(song:SongList,liked:boolean,location:'player'
     if (selected!==song && previous!==value.liked) restore=()=>apply(selected,previous)
   }})
   try {
-    const outcome=await desktopBridge.api.plugins.trackLike(id,input,location)
+    const outcome=await desktopBridge.api.plugins.trackLike(id,input,location,owner)
     if (outcome.handledBy.length) {
       const {activePluginContributions}=await import('@renderer/services/pluginState')
       const labels=outcome.handledBy.map(owner=>activePluginContributions.value.find(row=>row.descriptor.id===owner)?.descriptor.name ?? owner)

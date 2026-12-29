@@ -31,7 +31,7 @@ import { exportShareResolver } from '../shared/shareResolver'
 import { createDispatcher } from '@shiqianjiang/ceru-plugin-core/dispatch'
 import type { ServiceEndpoint } from '@shiqianjiang/ceru-plugin-core/services'
 import { pluginServices } from './serviceRouter'
-import { accountBus,operationBus,routeBus,searchBus,libraryBus,resolveBus,windowBus,lyricBus,downloadBus,sharingBus,linkBus,notificationBus,invalidatePluginHooks } from '../operations/bus'
+import { accountBus,operationBus,routeBus,searchBus,libraryBus,resolveBus,windowBus,lyricBus,downloadBus,sharingBus,linkBus,notificationBus,invalidatePluginHooks,lookupPrivateFavoriteHandle } from '../operations/bus'
 import { isLibraryOperation, isSearchOperation, isLyricOperation, isDownloadOperation } from '@shiqianjiang/ceru-plugin-core/operations'
 import { projectPluginRoute, validatePluginRouteTarget, type PluginRoute } from '@shiqianjiang/ceru-plugin-sdk/navigation'
 
@@ -52,9 +52,66 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
     (id, method, input, caller, signal) => worker.invoke('plugin-service',id,method,[input,caller,Date.now()+30000],signal),
     (event,value) => {if (hooks.granted('services.consume')) void worker.send('host-event',{event:'plugins.'+event,value})})
   hooks.signal.addEventListener('abort', () => endpoint.dispose(), {once:true})
+  const favoriteTokens = new Map<
+    string,
+    {
+      privateRef: { kind: 'track'; providerId: 'private'; id: string }
+      ownerRef: { kind: 'track'; providerId: string; id: string }
+    }
+  >()
+  const restoreFavoriteTrackInput = (
+    candidate: unknown,
+    mapping: {
+      privateRef: { kind: 'track'; providerId: 'private'; id: string }
+      ownerRef: { kind: 'track'; providerId: string; id: string }
+    }
+  ): unknown => {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate
+    const packet = candidate as Record<string, any>
+    const ref = packet.track?.ref
+    if (
+      ref?.kind === 'track' &&
+      ref.providerId === mapping.ownerRef.providerId &&
+      ref.id === mapping.ownerRef.id
+    ) {
+      return { ...packet, track: { ...packet.track, ref: { ...mapping.privateRef } } }
+    }
+    return candidate
+  }
   const invokeOperation=async(name:string,token:string,input:unknown,source:unknown,signal:AbortSignal)=>{
     let state:import('@shiqianjiang/ceru-plugin-sdk').OperationState={player:null,route:null,account:null}
     try {state=await hooks.operationState(signal)} catch {signal.throwIfAborted()}
+    const ref = (input as any)?.track?.ref
+    const own =
+      name === 'track.like' && ref?.kind === 'track' && ref.providerId === 'private'
+        ? lookupPrivateFavoriteHandle(ref.id)
+        : undefined
+    if (own && own.pluginId === manifest.id && hooks.granted('library.intercept')) {
+      const mapping = {
+        privateRef: { kind: 'track' as const, providerId: 'private' as const, id: String(ref.id) },
+        ownerRef: { kind: 'track' as const, providerId: own.providerId, id: own.id }
+      }
+      favoriteTokens.set(token, mapping)
+      try {
+        const projected = {
+          ...(input as Record<string, any>),
+          track: { ...(input as Record<string, any>).track, ref: { ...mapping.ownerRef } }
+        }
+        const reply = (await worker.invoke(
+          'operation-hook',
+          name,
+          '',
+          [token, projected, source, state],
+          signal
+        )) as Record<string, any> | null
+        if (reply && typeof reply === 'object' && 'input' in reply) {
+          return { ...reply, input: restoreFavoriteTrackInput(reply.input, mapping) }
+        }
+        return reply
+      } finally {
+        favoriteTokens.delete(token)
+      }
+    }
     return worker.invoke('operation-hook',name,'',[token,input,source,state],signal)
   }
   const events = {
@@ -62,8 +119,28 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
       const permission = operationEventPermission(name + (done ? ':done' : ''))
       return !!permission && hooks.granted(permission)
     },
-    invoke: (name: string, done: boolean, payload: unknown, signal: AbortSignal) =>
-      worker.invoke('operation-event', name + (done ? ':done' : ''), '', [payload], signal),
+    invoke: (name: string, done: boolean, payload: unknown, signal: AbortSignal) => {
+      let effectivePayload = payload
+      const ref = (payload as any)?.input?.track?.ref
+      const own =
+        name === 'track.like' && ref?.kind === 'track' && ref.providerId === 'private'
+          ? lookupPrivateFavoriteHandle(ref.id)
+          : undefined
+      if (own && own.pluginId === manifest.id) {
+        const packet = payload as Record<string, any>
+        effectivePayload = {
+          ...packet,
+          input: {
+            ...packet.input,
+            track: {
+              ...packet.input.track,
+              ref: { kind: 'track', providerId: own.providerId, id: own.id }
+            }
+          }
+        }
+      }
+      return worker.invoke('operation-event', name + (done ? ':done' : ''), '', [effectivePayload], signal)
+    },
   }
   const playbackHooks = operationBus.connect(manifest.id, () => hooks.granted('player.intercept'),
     invokeOperation, events)
@@ -219,7 +296,11 @@ export function prepareV3(code: string, hooks: RuntimeHooks) {
     },
     'hooks.next': async ({token,input}) => playbackHooks.next(token,input),
     'hooks.resolveNext': async ({token,input}) => resolveHooks.next(token,input),
-    'hooks.libraryNext': async ({token,input})=>libraryHooks.next(token,input),
+    'hooks.libraryNext': async ({token,input})=>{
+      const mapping = favoriteTokens.get(token)
+      const effectiveInput = mapping ? restoreFavoriteTrackInput(input, mapping) : input
+      return libraryHooks.next(token,effectiveInput)
+    },
     'hooks.searchNext': async ({token,input}) => searchHooks.next(token,input),
     'hooks.accountNext': async ({token,input})=>accountHooks.next(token,input),
     'hooks.windowNext': async ({token,input})=>windowHooks.next(token,input),

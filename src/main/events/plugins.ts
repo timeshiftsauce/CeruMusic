@@ -13,7 +13,7 @@ import { createEnvironmentReporter } from '../services/plugin/lifecycle'
 import { callPluginUI } from '../services/plugin/uiBridge'
 import { getHookControls, hookSnapshot, operationBus, routeBus, searchBus, setupHookPolicy, updateHookControls } from '../services/plugin/operations/bus'
 import { isPlaybackOperation } from '@shiqianjiang/ceru-plugin-core/operations'
-import { libraryBus, windowBus, sharingBus, linkBus, notificationBus } from '../services/plugin/operations/bus'
+import { libraryBus, windowBus, sharingBus, linkBus, notificationBus, runTrackLikeOperation } from '../services/plugin/operations/bus'
 import { deepLinkRouter } from '../router'
 import { BrowserWindow } from 'electron'
 import { publicLink } from '@shiqianjiang/ceru-plugin-sdk'
@@ -243,13 +243,13 @@ export default function InitPluginService() {
       await callPluginUI('', 'operation.default', {id, name, input:value})
     })
   })
-  ipcMain.handle('plugin:track-like', async (event,id,input,location) => {
+  ipcMain.handle('plugin:track-like', async (event,id,input,location,owner) => {
     assertPluginUIRequest(event)
     if(typeof id!=='string' || !/^[a-f0-9-]{36}$/.test(id) || !['player','song-list','shortcut'].includes(location)) throw Error('无效的收藏操作')
     assertHostEventPayloadSize('track.like',input)
-    return libraryBus.run('track.like',input,{kind:location==='shortcut'?'system':'ui',location},async value=>{
+    return runTrackLikeOperation(input,{kind:location==='shortcut'?'system':'ui',location},async value=>{
       await callPluginUI('','operation.default',{id,name:'track.like',input:value})
-    })
+    },owner)
   })
   ipcMain.handle('plugin:playlist-create', async (event,id,input) => {
     assertPluginUIRequest(event)

@@ -245,7 +245,7 @@ interface CustomAPI {
     guestSetPermissions: (pluginId: string, guestId: string, keys: string[]) => Promise<void>
     hookControls: (change?:import('../common/pluginHookControls').HookControlChange) => Promise<import('../common/pluginHookControls').HookControls>
     hookSnapshot: () => Promise<import('../common/pluginHookControls').HookSnapshot>
-    trackLike: (id:string,input:import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['track.like'],location:string) => Promise<{prevented:boolean;handledBy:string[]}>
+    trackLike: (id:string,input:import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['track.like'],location:string,owner?:{pluginId:string;providerId:string;id:string}|null) => Promise<{prevented:boolean;handledBy:string[]}>
     playlistCreate: (id:string,input:import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['playlist.create']) => Promise<{prevented:boolean;handledBy:string[]}>
     playlistDelete: (id:string,input:import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['playlist.delete']) => Promise<{prevented:boolean;handledBy:string[]}>
     playlistExport: (id:string,input:import('@shiqianjiang/ceru-plugin-sdk').OperationInputs['playlist.export']) => Promise<{prevented:boolean;handledBy:string[]}>

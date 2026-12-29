@@ -28,7 +28,11 @@ jest.mock('@renderer/api/songList', () => ({
 }))
 
 import {
+  applyFavoriteChangeToUiSet,
+  buildUiLikedKeySet,
   checkFavoritesMembership,
+  matchesFavoriteChange,
+  matchesUiLikedSet,
   normalizeFavoriteLookupRef,
   resolveFavoritesPlaylistId,
   toPublicFavoriteEventRef
@@ -209,5 +213,68 @@ describe('trackFavorites plugin lookup & membership', () => {
 
     expect(playlistId).toBe('fav-id')
     expect(results).toEqual([true, true, true, false, false, true, false])
+  })
+
+  test('UI liked set joins public tracks with the active account connection while keeping inactive accounts isolated', () => {
+    const isActive = (pluginId: string, providerId: string, connectionId: string) =>
+      pluginId === 'lemon.bodian-account' && providerId === 'bd' && connectionId === 'conn-active'
+
+    const publicBodianSong = {
+      songmid: '518940221',
+      source: 'bd',
+      name: 'Mine',
+      singer: '世纪Official',
+      pluginResource: {
+        kind: 'track',
+        scope: 'provider' as const,
+        providerId: 'bd',
+        id: '518940221'
+      }
+    }
+    const activeAccountBodianSong = {
+      songmid: '518940221',
+      source: 'bd',
+      name: 'Mine',
+      singer: '世纪Official',
+      pluginResource: {
+        kind: 'track',
+        pluginId: 'lemon.bodian-account',
+        providerId: 'bd',
+        connectionId: 'conn-active',
+        id: '518940221'
+      }
+    }
+    const otherAccountBodianSong = {
+      ...activeAccountBodianSong,
+      pluginResource: {
+        ...activeAccountBodianSong.pluginResource,
+        connectionId: 'conn-other'
+      }
+    }
+
+    // Case 1: Favorites contains public track (e.g. synced via favorites.add) -> active connection song shows liked
+    const setFromPublic = buildUiLikedKeySet([publicBodianSong], isActive)
+    expect(matchesUiLikedSet(setFromPublic, publicBodianSong, isActive)).toBe(true)
+    expect(matchesUiLikedSet(setFromPublic, activeAccountBodianSong, isActive)).toBe(true)
+    expect(matchesUiLikedSet(setFromPublic, otherAccountBodianSong, isActive)).toBe(false)
+
+    // Case 2: Favorites contains active connection track -> public search song shows liked, other connection stays unliked
+    const setFromActivePrivate = buildUiLikedKeySet([activeAccountBodianSong], isActive)
+    expect(matchesUiLikedSet(setFromActivePrivate, publicBodianSong, isActive)).toBe(true)
+    expect(matchesUiLikedSet(setFromActivePrivate, activeAccountBodianSong, isActive)).toBe(true)
+    expect(matchesUiLikedSet(setFromActivePrivate, otherAccountBodianSong, isActive)).toBe(false)
+
+    // Case 3: FavoriteChangeDetail alias propagation updates both public and active-connection views
+    const unlikeDetail = {
+      id: 'fav-id',
+      identity: songKey(publicBodianSong),
+      aliases: [songKey(activeAccountBodianSong), songKey(publicBodianSong)],
+      liked: false,
+      track: null
+    }
+    expect(matchesFavoriteChange(activeAccountBodianSong, unlikeDetail, isActive)).toBe(true)
+    expect(matchesFavoriteChange(otherAccountBodianSong, unlikeDetail, isActive)).toBe(false)
+    applyFavoriteChangeToUiSet(setFromPublic, unlikeDetail)
+    expect(matchesUiLikedSet(setFromPublic, activeAccountBodianSong, isActive)).toBe(false)
   })
 })
