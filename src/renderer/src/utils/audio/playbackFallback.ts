@@ -25,7 +25,18 @@ export function notePlaybackThrottle(pluginId: string, duration?: number) {
   if (duration && duration > 0) throttleUntil.set(pluginId, Date.now() + duration)
 }
 
-function musicProviders() {
+/** 查询插件是否仍处于限流窗口（供歌单音源体检等批量场景退避使用） */
+export function playbackThrottled(pluginId: string) {
+  const expires = throttleUntil.get(pluginId)
+  if (expires === undefined) return false
+  if (expires <= Date.now()) {
+    throttleUntil.delete(pluginId)
+    return false
+  }
+  return true
+}
+
+export function musicProviders() {
   return activePluginContributions.value.flatMap(({ pluginId, descriptor, providerMethods }) =>
     descriptor.providers
       .filter(
@@ -59,7 +70,7 @@ type Provider = ReturnType<typeof musicProviders>[number]
 type Candidate = { song: SongList; target: PlaybackTarget; score?: number }
 type Loaded = { url: string; target: PlaybackTarget; fallback: boolean }
 
-function matchTitle(song: SongList) {
+export function matchTitle(song: SongList) {
   const title = (song.name || '').trim()
   const annotation = title.match(/[（(]([^()（）]+)[）)]$/)
   if (!annotation) return title
@@ -69,7 +80,7 @@ function matchTitle(song: SongList) {
   return suffix.length > 1 && artist.includes(suffix) ? title.slice(0, -tail.length).trim() : title
 }
 
-function scoreSong(original: SongList, candidate: SongList) {
+export function scoreSong(original: SongList, candidate: SongList) {
   const titleScore = strSim(matchTitle(candidate), matchTitle(original))
   if (!titleScore) return 0
   const similarity = titleScore * 0.6 + strSim(candidate.singer, original.singer) * 0.4
@@ -278,7 +289,8 @@ export function createPlaybackFallback(song: SongList, current: () => boolean, b
       })
     } catch (error) {
       if (current()) {
-        const message = reportedError?.trim() || (error instanceof Error ? error.message.trim() : '')
+        const message =
+          reportedError?.trim() || (error instanceof Error ? error.message.trim() : '')
         if (message) resolutionError ??= message
         trace.step('解析失败', 'error', actual)
       }

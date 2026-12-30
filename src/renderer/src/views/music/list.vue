@@ -16,6 +16,7 @@ import { createQualityDialog, downloadSingleSong } from '@renderer/utils/audio/d
 import { mapCloudSongToLocal } from '@renderer/utils/playlist/cloudList'
 import { changePlaylistTracks } from '@renderer/services/playlistTrackChanges'
 import type { SongList } from '@common/types/songList'
+import SourceCheckDialog from '@renderer/components/Music/SourceCheckDialog.vue'
 import {
   handleSyncToCloudHelper,
   handleUploadToCloudHelper,
@@ -263,6 +264,32 @@ const isCloudUserPlaylist = computed(() => {
 const isPlaylistShare = computed(() => {
   return route.query.type === 'playlist_share'
 })
+
+// 歌单音源体检（issue #146）
+const showSourceCheck = ref(false)
+const checkableSongs = computed(() =>
+  songs.value.filter((song) => (song.pluginResource?.providerId || song.source) !== 'local')
+)
+const hasCheckableSongs = computed(() => checkableSongs.value.length > 0)
+const openSourceCheck = () => {
+  showSourceCheck.value = true
+}
+const onCheckApplied = (nextSongs: MusicItem[]) => {
+  songs.value = nextSongs
+  playlistInfo.value.total = nextSongs.length
+}
+let autoSourceCheckHandled = false
+watch(
+  [loading, isLocalPlaylist],
+  () => {
+    if (autoSourceCheckHandled || loading.value || !isLocalPlaylist.value) return
+    if (route.query.sourceCheck === '1') {
+      autoSourceCheckHandled = true
+      openSourceCheck()
+    }
+  },
+  { immediate: true }
+)
 
 // 获取歌单歌曲列表
 const favoritesCollectionId=ref<string|null>(null)
@@ -1793,6 +1820,16 @@ const filteredMoreActions = computed(() =>
               </template>
               随机播放
             </t-button>
+
+            <t-button
+              variant="outline"
+              size="medium"
+              class="check-source-btn"
+              :disabled="!isLocalPlaylist || !hasCheckableSongs || loading"
+              @click="openSourceCheck"
+            >
+              音源体检
+            </t-button>
             <n-dropdown
               trigger="hover"
               :options="filteredMoreActions"
@@ -1885,6 +1922,14 @@ const filteredMoreActions = computed(() =>
         </transition>
       </div>
     </div>
+
+    <SourceCheckDialog
+      v-model:show="showSourceCheck"
+      :playlist-id="playlistInfo.id"
+      :playlist-title="playlistInfo.title"
+      :songs="checkableSongs"
+      @applied="onCheckApplied"
+    />
   </div>
 </template>
 

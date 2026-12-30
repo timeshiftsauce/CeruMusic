@@ -1144,6 +1144,7 @@ const contextMenuOptions = computed(() => {
     { type: 'divider', key: 'd2' },
     { label: '编辑歌单', key: 'edit', icon: renderIcon(Edit2Icon) },
     { label: '导出歌单', key: 'export', icon: renderIcon(FileExportIcon) },
+    { label: '检测音源', key: 'sourceCheck', icon: renderIcon(RefreshIcon) },
     { type: 'divider', key: 'd3' }
   )
 
@@ -1206,6 +1207,24 @@ const handleContextMenuSelect = async (key: string) => {
       break
     case 'export':
       await handleExportPlaylist(pl)
+      break
+    case 'sourceCheck':
+      router.push({
+        name: 'list',
+        params: { id: pl.id },
+        query: {
+          title: pl.name,
+          author: 'local',
+          cover: pl.coverImgUrl || '',
+          source: pl.source,
+          type: 'local',
+          total: '0',
+          meta: JSON.stringify(pl.meta),
+          description: pl.description || '',
+          cloudId: pl.meta?.cloudId,
+          sourceCheck: '1'
+        }
+      })
       break
     case 'delete':
     case 'delete-local':
