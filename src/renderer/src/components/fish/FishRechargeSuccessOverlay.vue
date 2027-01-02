@@ -370,6 +370,12 @@ watch(event, async (ev) => {
   displayBalanceMilli.value = reducedMotion ? ev.newBalanceMilli : prevBal
 
   await nextTick()
+  if (overlayRef.value) {
+    gsap.set(overlayRef.value, { opacity: 1 })
+  }
+  if (cardRef.value) {
+    gsap.set(cardRef.value, { opacity: 1, scale: 1, y: 0 })
+  }
   animStartTs = performance.now()
   drawFrame(animStartTs)
 
