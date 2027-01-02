@@ -1159,17 +1159,54 @@ JSON 示例：
           if (!apiBaseUrl) {
             throw new ManagedProxyError({
               code: 'AI_SERVICE_PAUSED',
-              message: '未配置官方托管代理地址，请稍后重试或切换自带 API Key'
+              message: '澜音官方 AI 暂未配置连接地址，请稍后重试或切换自带 Key'
             })
           }
 
           let totalIn = 0
           let totalOut = 0
           let totalReason = 0
+          let totalCacheHit = 0
+          let totalCacheWrite = 0
           let totalCost = 0
           let lastBalance: number | undefined
           let settledModelKey = modelKey
           let settledModelName = modelName
+
+          const managedSearchAuth =
+            apiBaseUrl !== 'mock://fish' && params.authToken?.trim()
+              ? {
+                  mode: 'managed_proxy' as const,
+                  apiKey: params.authToken.trim(),
+                  baseURL: apiBaseUrl,
+                  onUsage: (u: {
+                    modelKey: string
+                    modelName: string
+                    costMilli: number
+                    balanceAfterMilli?: number
+                  }) => {
+                    if (u.costMilli > 0) {
+                      this.emitEvent(params.sender, {
+                        type: 'turn-usage',
+                        runId,
+                        sessionId,
+                        messageId: assistantMessageId,
+                        usage: {
+                          modelKey: u.modelKey,
+                          modelName: u.modelName,
+                          inputTokens: 0,
+                          outputTokens: 0,
+                          reasoningTokens: 0,
+                          costMilli: u.costMilli,
+                          ...(typeof u.balanceAfterMilli === 'number'
+                            ? { balanceAfterMilli: u.balanceAfterMilli }
+                            : {})
+                        }
+                      })
+                    }
+                  }
+                }
+              : null
 
           for (let step = 0; step < config.maxSteps; step++) {
             if (abortController.signal.aborted) break
@@ -1217,6 +1254,8 @@ JSON 示例：
                 totalIn += chunk.usage.inputTokens
                 totalOut += chunk.usage.outputTokens
                 totalReason += chunk.usage.reasoningTokens
+                totalCacheHit += chunk.usage.cacheHitTokens ?? 0
+                totalCacheWrite += chunk.usage.cacheWriteTokens ?? 0
                 totalCost += chunk.usage.costMilli
                 if (typeof chunk.usage.balanceAfterMilli === 'number') {
                   lastBalance = chunk.usage.balanceAfterMilli
@@ -1230,6 +1269,79 @@ JSON 示例：
 
             for (const call of pendingCalls) {
               if (abortController.signal.aborted) break
+              const spec = specsByName.get(call.name)
+              if (spec && (call.name === 'web_search' || call.name === 'web_fetch') && managedSearchAuth) {
+                const startAt = Date.now()
+                const part: Extract<AgentMessagePart, { type: 'tool-call' }> = {
+                  type: 'tool-call',
+                  toolCallId: call.id,
+                  toolName: spec.name,
+                  title: spec.title,
+                  category: spec.category,
+                  risk: spec.risk,
+                  source: spec.source,
+                  pluginName: spec.pluginName,
+                  args: call.args,
+                  status: 'running',
+                  startedAt: startAt
+                }
+                assistantMessage.parts.push(part)
+                this.emitEvent(params.sender, {
+                  type: 'tool-call-start',
+                  runId,
+                  sessionId,
+                  messageId: assistantMessageId,
+                  toolCallId: call.id,
+                  toolName: spec.name,
+                  title: spec.title,
+                  category: spec.category,
+                  risk: spec.risk,
+                  source: spec.source,
+                  pluginName: spec.pluginName,
+                  args: call.args
+                })
+                try {
+                  const outcome = await spec.run(call.args, {
+                    toolCallId: call.id,
+                    abortSignal: abortController.signal,
+                    managedSearchAuth
+                  })
+                  part.status = 'completed'
+                  part.result = outcome.llmOutput
+                  part.summary = outcome.summary
+                  part.tracks = outcome.tracks
+                  part.completedAt = Date.now()
+                  this.emitEvent(params.sender, {
+                    type: 'tool-call-result',
+                    runId,
+                    sessionId,
+                    messageId: assistantMessageId,
+                    toolCallId: call.id,
+                    toolName: spec.name,
+                    status: 'completed',
+                    result: outcome.llmOutput,
+                    summary: outcome.summary,
+                    tracks: outcome.tracks,
+                    completedAt: part.completedAt
+                  })
+                } catch (err: any) {
+                  part.status = 'error'
+                  part.error = err?.message || String(err)
+                  part.completedAt = Date.now()
+                  this.emitEvent(params.sender, {
+                    type: 'tool-call-result',
+                    runId,
+                    sessionId,
+                    messageId: assistantMessageId,
+                    toolCallId: call.id,
+                    toolName: spec.name,
+                    status: 'error',
+                    error: part.error,
+                    completedAt: part.completedAt
+                  })
+                }
+                continue
+              }
               const toolDef = tools[call.name] as any
               if (toolDef && typeof toolDef.execute === 'function') {
                 await toolDef.execute(call.args, {
@@ -1248,6 +1360,8 @@ JSON 示例：
               inputTokens: totalIn,
               outputTokens: totalOut,
               reasoningTokens: totalReason,
+              ...(totalCacheHit > 0 ? { cacheHitTokens: totalCacheHit } : {}),
+              ...(totalCacheWrite > 0 ? { cacheWriteTokens: totalCacheWrite } : {}),
               costMilli: totalCost,
               ...(typeof lastBalance === 'number' ? { balanceAfterMilli: lastBalance } : {})
             }

@@ -30,6 +30,8 @@ export interface FishManagedModel {
   tags: string[]
   inputMilliPer1M: number
   outputMilliPer1M: number
+  cacheHitMilliPer1M?: number | null
+  cacheWriteMilliPer1M?: number | null
   estimatedPerTurnLabel: string
   reasoningProfile: AgentReasoningProfile
   enabled: boolean
@@ -59,6 +61,8 @@ export interface FishLedgerItem {
   inputTokens?: number | null
   outputTokens?: number | null
   reasoningTokens?: number | null
+  cacheHitTokens?: number | null
+  cacheWriteTokens?: number | null
   remark: string
   operatorId?: string | null
   createdAt: string
@@ -67,6 +71,10 @@ export interface FishLedgerItem {
 export interface FishBootstrapPayload {
   serviceEnabled: boolean
   minRequestMilli: number
+  fishPerYuanMilli?: number
+  managedSearchEnabled?: boolean
+  searchCostMilli?: number
+  fetchCostMilli?: number
   wallet: FishWalletInfo | null
   models: FishManagedModel[]
   packages: FishTopupPackage[]
@@ -85,6 +93,8 @@ export interface AgentUsageMeta {
   inputTokens: number
   outputTokens: number
   reasoningTokens: number
+  cacheHitTokens?: number
+  cacheWriteTokens?: number
   costMilli: number
   balanceAfterMilli?: number
 }
@@ -124,4 +134,44 @@ export function coinStackCountForMilli(fishAmountMilli: number): 1 | 2 | 3 {
   if (fish >= 100) return 3
   if (fish >= 30) return 2
   return 1
+}
+
+/** 规范化历史/新账单备注，去除生硬技术词。 */
+export function formatLedgerRemark(raw: string, fallbackModelName?: string): string {
+  const cleaned = String(raw || '')
+    .trim()
+    .replace(/^小酱对话代理扣费\s*[·•]\s*/, '小酱对话 · ')
+    .replace(/官方小鱼干托管/g, '澜音官方')
+    .replace(/托管代理/g, '澜音官方')
+  if (cleaned) return cleaned
+  if (fallbackModelName && fallbackModelName.trim()) {
+    return `小酱对话 · ${fallbackModelName.trim()}`
+  }
+  return ''
+}
+
+export function formatCompactTokenCount(n: number): string {
+  const safe = Math.max(0, Math.round(n || 0))
+  if (safe >= 1000) {
+    const k = (safe / 1000).toFixed(1)
+    return `${k.endsWith('.0') ? k.slice(0, -2) : k}k`
+  }
+  return String(safe)
+}
+
+export function formatLedgerTokenMeta(item: {
+  inputTokens?: number | null
+  outputTokens?: number | null
+  cacheHitTokens?: number | null
+}): string {
+  if (item.inputTokens == null || item.outputTokens == null) return ''
+  if (item.inputTokens === 0 && item.outputTokens === 0) return ''
+  const inLabel = formatCompactTokenCount(item.inputTokens)
+  const outLabel = formatCompactTokenCount(item.outputTokens)
+  const hit = Math.max(0, item.cacheHitTokens ?? 0)
+  if (hit > 0 && item.inputTokens > 0) {
+    const pct = Math.min(100, Math.round((hit / item.inputTokens) * 100))
+    return `输入 ${inLabel}（缓存 ${pct}%）· 输出 ${outLabel}`
+  }
+  return `输入 ${inLabel} · 输出 ${outLabel}`
 }

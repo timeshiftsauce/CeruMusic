@@ -263,8 +263,10 @@ export function recordMockUsageSettlement(params: {
     modelName: params.usage.modelName,
     inputTokens: params.usage.inputTokens,
     outputTokens: params.usage.outputTokens,
+    cacheHitTokens: params.usage.cacheHitTokens,
+    cacheWriteTokens: params.usage.cacheWriteTokens,
     reasoningTokens: params.usage.reasoningTokens,
-    remark: `小酱对话代理扣费 · ${params.usage.modelName}`,
+    remark: `小酱对话 · ${params.usage.modelName}`,
     createdAt: now
   })
   return nextBalance

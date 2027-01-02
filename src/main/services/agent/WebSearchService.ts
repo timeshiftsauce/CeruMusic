@@ -38,6 +38,14 @@ export interface WebSearchResultItem {
 export interface DeepSeekToolsAuth {
   apiKey: string
   baseURL?: string
+  /** When set to 'managed_proxy', calls `${baseURL}/ai/v1/tools/search|fetch` with short-lived JWT */
+  mode?: 'direct' | 'managed_proxy'
+  onUsage?: (usage: {
+    modelKey: string
+    modelName: string
+    costMilli: number
+    balanceAfterMilli?: number
+  }) => void
 }
 
 export interface EnginePartialFailure {
@@ -326,7 +334,11 @@ export function parseDeepSeekSearchResponse(body: string, limit = 8): WebSearchR
   } catch {
     return []
   }
-  const list: any[] = Array.isArray(parsed?.results) ? parsed.results : []
+  const root =
+    parsed?.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+      ? parsed.data
+      : parsed
+  const list: any[] = Array.isArray(root?.results) ? root.results : []
   const results: WebSearchResultItem[] = []
   for (const item of list) {
     if (results.length >= limit) break
@@ -1084,7 +1096,13 @@ export class WebSearchService {
       case 'deepseek': {
         const auth = context.deepseekAuth
         if (!auth?.apiKey) return []
-        const base = (auth.baseURL || 'https://api.deepseek.com/v1').replace(/\/+$/, '')
+        const isManaged = auth.mode === 'managed_proxy'
+        const base = (
+          auth.baseURL || 'https://api.deepseek.com/v1'
+        ).replace(/\/+$/, '')
+        const endpoint = isManaged
+          ? `${base}/ai/v1/tools/search`
+          : `${base}/tools/search`
 
         const operators: string[] = []
         if (context.includeDomains?.length === 1) {
@@ -1099,7 +1117,7 @@ export class WebSearchService {
         const dsQuery = clampUnicodeChars(rawWithOps, 128)
 
         const res = await this.transport({
-          url: `${base}/tools/search`,
+          url: endpoint,
           method: 'POST',
           headers: {
             Authorization: `Bearer ${auth.apiKey}`,
@@ -1122,6 +1140,28 @@ export class WebSearchService {
         }
         if (res.status < 200 || res.status >= 300) {
           throw new EngineQueryError('http_error', `DeepSeek Search API HTTP ${res.status}`)
+        }
+        if (isManaged && auth.onUsage) {
+          try {
+            const parsed = JSON.parse(res.body)
+            const root =
+              parsed?.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+                ? parsed.data
+                : parsed
+            const u = root?.x_ceru_usage
+            if (u && typeof u === 'object') {
+              auth.onUsage({
+                modelKey: String(u.modelKey || 'deepseek-tools-search'),
+                modelName: String(u.modelName || '小酱联网搜索'),
+                costMilli: Number(u.costMilli || 0),
+                ...(typeof u.balanceMilli === 'number'
+                  ? { balanceAfterMilli: u.balanceMilli }
+                  : {})
+              })
+            }
+          } catch {
+            // ignore usage parse errors
+          }
         }
         return parseDeepSeekSearchResponse(res.body, perEngineLimit)
       }
@@ -1995,9 +2035,13 @@ export class WebSearchService {
     signal?: AbortSignal
   ): Promise<WebFetchResponse | null> {
     try {
+      const isManaged = auth.mode === 'managed_proxy'
       const base = (auth.baseURL || 'https://api.deepseek.com/v1').replace(/\/+$/, '')
+      const endpoint = isManaged
+        ? `${base}/ai/v1/tools/fetch`
+        : `${base}/tools/fetch`
       const res = await this.transport({
-        url: `${base}/tools/fetch`,
+        url: endpoint,
         method: 'POST',
         headers: {
           Authorization: `Bearer ${auth.apiKey}`,
@@ -2011,9 +2055,24 @@ export class WebSearchService {
       })
       if (res.status < 200 || res.status >= 300) return null
       const parsed = JSON.parse(res.body)
-      const content = typeof parsed?.content === 'string' ? parsed.content.trim() : ''
+      const root =
+        parsed?.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+          ? parsed.data
+          : parsed
+      if (isManaged && auth.onUsage && root?.x_ceru_usage) {
+        const u = root.x_ceru_usage
+        auth.onUsage({
+          modelKey: String(u.modelKey || 'deepseek-tools-fetch'),
+          modelName: String(u.modelName || '网页内容读取'),
+          costMilli: Number(u.costMilli || 0),
+          ...(typeof u.balanceMilli === 'number'
+            ? { balanceAfterMilli: u.balanceMilli }
+            : {})
+        })
+      }
+      const content = typeof root?.content === 'string' ? root.content.trim() : ''
       if (!content) return null
-      const title = typeof parsed?.title === 'string' ? parsed.title.trim() : ''
+      const title = typeof root?.title === 'string' ? root.title.trim() : ''
       const truncated = content.length > maxLength
       const markdown = truncated
         ? `${content.slice(0, maxLength).trimEnd()}\n\n…[内容已按 ${maxLength} 字预算截断]`

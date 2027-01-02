@@ -39,8 +39,8 @@ const fishWallet = useFishWalletStore()
 const authStore = useAuthStore()
 
 const routeModeOptions = [
-  { value: 'managed_proxy', label: '官方小鱼干托管' },
-  { value: 'custom_byok', label: '自带 API Key' }
+  { value: 'managed_proxy', label: '澜音官方' },
+  { value: 'custom_byok', label: '自带 Key' }
 ]
 
 const KEY_PORTAL_LINKS: Partial<Record<AgentProviderId, { url: string; label: string }>> = {
@@ -285,7 +285,7 @@ async function handleSave(): Promise<void> {
   if (isManagedMode.value) {
     const picked = fishWallet.findModel(draft.managedModelKey)
     if (!draft.managedModelKey.trim()) {
-      MessagePlugin.warning('请选择一个官方托管模型')
+      MessagePlugin.warning('请选择一个澜音官方模型')
       return
     }
     saving.value = true
@@ -297,7 +297,7 @@ async function handleSave(): Promise<void> {
         customInstructions: draft.customInstructions,
         showTopbarEntry: draft.showTopbarEntry
       })
-      MessagePlugin.success('已切换至官方小鱼干托管线路')
+      MessagePlugin.success('已切换至澜音官方')
       emit('saved')
     } catch (error) {
       MessagePlugin.error(error instanceof Error ? error.message : '保存失败')
@@ -415,7 +415,7 @@ async function handleTest(): Promise<void> {
 
         <div class="compact-cta">
           <ShButton variant="brand" size="lg" block :loading="saving" @click="handleSave">
-            使用所选托管模型
+            使用所选模型
           </ShButton>
         </div>
       </template>
@@ -533,8 +533,8 @@ async function handleTest(): Promise<void> {
       <!-- Route Mode Switcher -->
       <div class="ap-row">
         <div class="row-label">
-          <span class="title">接入线路</span>
-          <span class="sub">官方小鱼干托管免填密钥，按需充值；自带 API Key 免费直连</span>
+          <span class="title">模型来源</span>
+          <span class="sub">澜音官方开箱即用，按用量扣小鱼干；自带 Key 免费直连</span>
         </div>
         <div class="row-control">
           <ShSegmented
@@ -552,10 +552,10 @@ async function handleTest(): Promise<void> {
             <span class="sub">
               {{
                 !fishWallet.signedIn
-                  ? '使用官方托管模型需先登录澜音账号并充值小鱼干'
+                  ? '使用澜音官方模型需先登录并充值小鱼干'
                   : fishWallet.hasSufficientBalance
-                    ? '余额充足，可随时发起托管对话（欢迎语/标题后台不扣费）'
-                    : '新账号无免费赠送，充值后即可使用官方托管模型'
+                    ? '余额充足，可随时和小酱对话与联网搜索'
+                    : '新账号无免费赠送，充值后即可开启对话'
               }}
             </span>
           </div>
@@ -578,8 +578,8 @@ async function handleTest(): Promise<void> {
 
         <div class="ap-row has-top-line managed-models-row">
           <div class="row-label">
-            <span class="title">官方托管模型</span>
-            <span class="sub">由澜音后台统一维护渠道与价格</span>
+            <span class="title">澜音官方模型</span>
+            <span class="sub">无需配置密钥，按实际对话与缓存用量计费</span>
           </div>
           <div class="managed-model-list">
             <button
@@ -630,11 +630,11 @@ async function handleTest(): Promise<void> {
         <div class="ap-card-footer has-top-line">
           <span class="vault-hint">
             <Lock :size="12" />
-            <span>托管请求携带短期身份凭证，不在本地存储密钥</span>
+            <span>仅使用当前登录凭证，不在本地保存密钥</span>
           </span>
           <div class="footer-btns">
             <ShButton variant="brand" size="sm" :loading="saving" @click="handleSave">
-              保存托管设置
+              保存设置
             </ShButton>
           </div>
         </div>

@@ -6,6 +6,8 @@ import { z } from 'zod'
 import {
   coinStackCountForMilli,
   formatFishAmount,
+  formatLedgerRemark,
+  formatLedgerTokenMeta,
   formatYuanPrice
 } from '@common/fish/types'
 import {
@@ -14,6 +16,7 @@ import {
   streamManagedProxyTurn,
   type ManagedProxyChunk
 } from '../ManagedProxyClient'
+import { WebSearchService } from '../WebSearchService'
 import type { InternalToolSpec } from '../ToolRegistry'
 
 jest.mock('electron', () => ({
@@ -333,5 +336,196 @@ describe('fish types & ManagedProxyClient', () => {
       .join('')
     expect(text).toContain('夜曲')
     expect(chunks.some((c) => c.type === 'usage' && c.usage.costMilli === 6)).toBe(true)
+  })
+
+  test('routes WebSearchService.searchWeb through managed proxy and invokes onUsage', async () => {
+    let capturedUrl = ''
+    let capturedAuth = ''
+    let capturedBody: Record<string, unknown> = {}
+    const onUsage = jest.fn()
+    const svc = new WebSearchService({
+      dnsCheckEnabled: false,
+      transport: async (req) => {
+        if (req.url.includes('/ai/v1/tools/search')) {
+          capturedUrl = req.url
+          capturedAuth = req.headers?.Authorization || ''
+          capturedBody = JSON.parse(req.body || '{}')
+          return {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+            finalUrl: req.url,
+            body: JSON.stringify({
+              code: 0,
+              success: true,
+              data: {
+                results: [
+                  {
+                    title: '澜音官方公告',
+                    url: 'https://cerumusic.top/news',
+                    snippet: '全新小鱼干与缓存计费上线'
+                  }
+                ],
+                x_ceru_usage: {
+                  modelKey: 'deepseek-tools-search',
+                  modelName: '小酱联网搜索',
+                  costMilli: 20,
+                  balanceMilli: 9980
+                }
+              }
+            })
+          }
+        }
+        return { status: 200, headers: {}, finalUrl: req.url, body: '{}' }
+      }
+    })
+    const res = await svc.searchWeb({
+      query: '澜音',
+      limit: 3,
+      deepseekAuth: {
+        mode: 'managed_proxy',
+        apiKey: 'jwt_test',
+        baseURL: 'https://api.example.com/api',
+        onUsage
+      }
+    })
+    expect(capturedUrl).toBe('https://api.example.com/api/ai/v1/tools/search')
+    expect(capturedAuth).toBe('Bearer jwt_test')
+    expect(capturedBody.query).toBe('澜音')
+    expect(res.results.length).toBeGreaterThan(0)
+    expect(res.results[0].url).toBe('https://cerumusic.top/news')
+    expect(onUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelKey: 'deepseek-tools-search',
+        costMilli: 20,
+        balanceAfterMilli: 9980
+      })
+    )
+  })
+
+  test('routes WebSearchService.fetchPublicWebPage through managed proxy and falls back on empty/500', async () => {
+    const onUsage = jest.fn()
+    const svcOk = new WebSearchService({
+      dnsCheckEnabled: false,
+      transport: async (req) => {
+        if (req.url.includes('/ai/v1/tools/fetch')) {
+          return {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+            finalUrl: req.url,
+            body: JSON.stringify({
+              code: 0,
+              success: true,
+              data: {
+                title: '澜音文档',
+                content: '这是正文内容',
+                x_ceru_usage: {
+                  modelKey: 'deepseek-tools-fetch',
+                  modelName: '网页内容读取',
+                  costMilli: 20,
+                  balanceMilli: 9960
+                }
+              }
+            })
+          }
+        }
+        return { status: 200, headers: {}, finalUrl: req.url, body: '' }
+      }
+    })
+    const okRes = await svcOk.fetchPublicWebPage({
+      url: 'https://cerumusic.top/doc',
+      deepseekAuth: {
+        mode: 'managed_proxy',
+        apiKey: 'jwt_test',
+        baseURL: 'https://api.example.com/api',
+        onUsage
+      }
+    })
+    expect(okRes.ok).toBe(true)
+    expect(okRes.title).toBe('澜音文档')
+    expect(okRes.markdown).toContain('这是正文内容')
+    expect(onUsage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelKey: 'deepseek-tools-fetch',
+        costMilli: 20,
+        balanceAfterMilli: 9960
+      })
+    )
+
+    // Fallback to direct public page fetch when managed proxy returns 500
+    const svcFallback = new WebSearchService({
+      dnsCheckEnabled: false,
+      transport: async (req) => {
+        if (req.url.includes('/ai/v1/tools/fetch')) {
+          return { status: 500, headers: {}, finalUrl: req.url, body: '{}' }
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+          finalUrl: req.url,
+          body: '<html><head><title>直连标题</title></head><body><p>直连回退正文</p></body></html>'
+        }
+      }
+    })
+    const fbRes = await svcFallback.fetchPublicWebPage({
+      url: 'https://cerumusic.top/fallback',
+      deepseekAuth: {
+        mode: 'managed_proxy',
+        apiKey: 'jwt_test',
+        baseURL: 'https://api.example.com/api'
+      }
+    })
+    expect(fbRes.ok).toBe(true)
+    expect(fbRes.markdown).toContain('直连回退正文')
+  })
+
+  test('forwards cacheHitTokens/cacheWriteTokens and formats ledger copy edge cases', async () => {
+    const mockFetch = jest.fn(async () =>
+      buildSseResponse([
+        `data: ${JSON.stringify({
+          x_ceru_usage: {
+            modelKey: 'ceru-ds-flash',
+            modelName: '大肥鱼极速版',
+            inputTokens: 10000,
+            outputTokens: 500,
+            cacheHitTokens: 8000,
+            cacheWriteTokens: 200,
+            reasoningTokens: 0,
+            costMilli: 32,
+            balanceMilli: 9968
+          }
+        })}\n\n`,
+        'data: [DONE]\n\n'
+      ])
+    ) as unknown as typeof fetch
+
+    const chunks: ManagedProxyChunk[] = []
+    for await (const ch of streamManagedProxyTurn({
+      apiBaseUrl: 'https://api.example.com/api',
+      authToken: 'jwt_cache',
+      modelKey: 'ceru-ds-flash',
+      modelName: '大肥鱼极速版',
+      systemPrompt: 'sys',
+      history: [],
+      tools: [],
+      fetchFn: mockFetch
+    })) {
+      chunks.push(ch)
+    }
+    expect(chunks.find((c) => c.type === 'usage')).toEqual({
+      type: 'usage',
+      usage: expect.objectContaining({
+        cacheHitTokens: 8000,
+        cacheWriteTokens: 200,
+        costMilli: 32,
+        balanceAfterMilli: 9968
+      })
+    })
+
+    expect(formatLedgerRemark('小酱对话代理扣费 · 大肥鱼极速版')).toBe('小酱对话 · 大肥鱼极速版')
+    expect(formatLedgerRemark('官方小鱼干托管 · DeepSeek')).toBe('澜音官方 · DeepSeek')
+    expect(formatLedgerRemark('', '大肥鱼极速版')).toBe('小酱对话 · 大肥鱼极速版')
+    expect(formatLedgerTokenMeta({ inputTokens: 1000, outputTokens: 0, cacheHitTokens: 0 })).toBe('输入 1k · 输出 0')
+    expect(formatLedgerTokenMeta({ inputTokens: 1000, outputTokens: 50, cacheHitTokens: 1000 })).toBe('输入 1k（缓存 100%）· 输出 50')
+    expect(formatLedgerTokenMeta({ inputTokens: 1000, outputTokens: 50, cacheHitTokens: 1500 })).toBe('输入 1k（缓存 100%）· 输出 50')
   })
 })

@@ -307,6 +307,12 @@ export async function* streamManagedProxyTurn(params: {
               inputTokens: Number(u.inputTokens || 0),
               outputTokens: Number(u.outputTokens || 0),
               reasoningTokens: Number(u.reasoningTokens || 0),
+              ...(typeof u.cacheHitTokens === 'number'
+                ? { cacheHitTokens: u.cacheHitTokens }
+                : {}),
+              ...(typeof u.cacheWriteTokens === 'number'
+                ? { cacheWriteTokens: u.cacheWriteTokens }
+                : {}),
               costMilli: Number(u.costMilli || 0),
               ...(typeof u.balanceMilli === 'number' ? { balanceAfterMilli: u.balanceMilli } : {})
             }

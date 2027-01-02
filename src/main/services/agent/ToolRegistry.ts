@@ -55,7 +55,21 @@ export interface InternalToolSpec {
   inputSchema: z.ZodTypeAny
   run: (
     input: any,
-    ctx: { abortSignal?: AbortSignal; toolCallId?: string }
+    ctx: {
+      abortSignal?: AbortSignal
+      toolCallId?: string
+      managedSearchAuth?: {
+        apiKey: string
+        baseURL: string
+        mode: 'managed_proxy'
+        onUsage?: (usage: {
+          modelKey: string
+          modelName: string
+          costMilli: number
+          balanceAfterMilli?: number
+        }) => void
+      } | null
+    }
   ) => Promise<ToolExecutionOutcome>
 }
 
@@ -4475,7 +4489,7 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
       }),
       run: async (
         { query, mode = 'auto', limit = 6, includeDomains, excludeDomains },
-        { abortSignal }
+        { abortSignal, managedSearchAuth }
       ) => {
         const cfg = agentStore.getConfig()
         const res = await webSearchService.searchWeb({
@@ -4485,7 +4499,7 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
           includeDomains,
           excludeDomains,
           searxngUrl: cfg.searxngUrl,
-          deepseekAuth: resolveDeepSeekAuthFromConfig(cfg),
+          deepseekAuth: managedSearchAuth ?? resolveDeepSeekAuthFromConfig(cfg),
           signal: abortSignal
         })
         const engineDesc = res.searchedEngines.join('/') || '无可用引擎'
@@ -4524,12 +4538,12 @@ export function buildBuiltinToolSpecs(callbacks?: ToolRuntimeCallbacks): Interna
           .optional()
           .describe('返回正文最大字符预算(500~15000)，默认 6500；长曲目表或长文可适当调大')
       }),
-      run: async ({ url, maxLength = 6500 }, { abortSignal }) => {
+      run: async ({ url, maxLength = 6500 }, { abortSignal, managedSearchAuth }) => {
         const cfg = agentStore.getConfig()
         const res = await webSearchService.fetchPublicWebPage({
           url,
           maxLength,
-          deepseekAuth: resolveDeepSeekAuthFromConfig(cfg),
+          deepseekAuth: managedSearchAuth ?? resolveDeepSeekAuthFromConfig(cfg),
           signal: abortSignal
         })
         if (!res.ok) {

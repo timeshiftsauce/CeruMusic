@@ -80,12 +80,12 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
       return { code: 'AI_SERVICE_PAUSED', message: '小酱助手当前已在设置中暂停' }
     }
     if (!signedIn.value) {
-      return { code: 'UNAUTHENTICATED', message: '使用官方托管模型需先登录澜音账号' }
+      return { code: 'UNAUTHENTICATED', message: '使用澜音官方 AI 需先登录澜音账号' }
     }
     if (!serviceEnabled.value) {
       return {
         code: 'AI_SERVICE_PAUSED',
-        message: '官方托管代理服务暂未开放，可先切换自带 API Key'
+        message: '澜音官方 AI 服务暂未开放，可先切换自带 Key'
       }
     }
     if (isFrozen.value) {
@@ -97,20 +97,20 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
     if (balanceMilli.value <= 0 || balanceMilli.value < minRequestMilli.value) {
       return {
         code: 'INSUFFICIENT_FISH',
-        message: `当前小鱼干余额为 ${formatFishAmount(balanceMilli.value)}，充值后即可使用官方托管模型`
+        message: `当前小鱼干余额为 ${formatFishAmount(balanceMilli.value)}，充值后即可使用澜音官方对话`
       }
     }
     const target = findModel(config.managedModelKey)
     if (models.value.length > 0 && !target) {
       return {
         code: 'MODEL_DISABLED',
-        message: '当前所选托管模型已下架或不存在，请切换其他可用模型'
+        message: '当前所选模型已下架或不存在，请切换其他可用模型'
       }
     }
     if (target && !target.enabled) {
       return {
         code: 'MODEL_DISABLED',
-        message: target.maintenanceMessage || '所选托管模型正在维护中，请切换其他可用模型'
+        message: target.maintenanceMessage || '所选模型正在维护中，请切换其他可用模型'
       }
     }
     return null
@@ -347,8 +347,10 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
           modelName: meta.modelName,
           inputTokens: meta.inputTokens,
           outputTokens: meta.outputTokens,
+          cacheHitTokens: meta.cacheHitTokens,
+          cacheWriteTokens: meta.cacheWriteTokens,
           reasoningTokens: meta.reasoningTokens,
-          remark: `小酱对话代理扣费 · ${meta.modelName}`,
+          remark: `小酱对话 · ${meta.modelName}`,
           createdAt: new Date().toISOString()
         },
         ...ledgers.value

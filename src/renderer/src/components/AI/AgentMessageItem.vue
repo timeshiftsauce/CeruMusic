@@ -642,7 +642,7 @@ async function copyReply(): Promise<void> {
           <span class="confirm-badge">
             <AlertTriangle :size="13" />
           </span>
-          <span class="confirm-title">{{ message.error || '托管请求未能完成' }}</span>
+          <span class="confirm-title">{{ message.error || '小酱暂时开小差了，请稍后再试' }}</span>
         </div>
         <div class="confirm-btns">
           <ShButton
@@ -662,7 +662,7 @@ async function copyReply(): Promise<void> {
             {{ message.errorCode === 'WALLET_FROZEN' ? '查看钱包状态' : '前往充值小鱼干' }}
           </ShButton>
           <ShButton variant="secondary" size="sm" @click="emit('open-settings')">
-            切换自带 API Key
+            切换自带 Key
           </ShButton>
         </div>
       </div>

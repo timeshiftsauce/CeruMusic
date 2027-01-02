@@ -87,7 +87,7 @@
         <div class="security-header">
           <h2>小鱼干钱包</h2>
           <p class="security-hint">
-            用于澜音「小酱」官方托管模型对话与工具调用；自带 API Key 不受限制、免充值直连。
+            用于澜音官方「小酱」对话与联网搜索；自带 Key 不受限制、免充值直连。
           </p>
         </div>
         <button type="button" class="security-row fish-wallet-entry" @click="fishWallet.openWalletModal()">
@@ -102,7 +102,7 @@
                   ? fishWallet.hasSufficientBalance
                     ? '余额可用 · 点击充值或查看明细'
                     : '新账号无免费赠送 · 点击前往充值'
-                  : '登录后解锁官方托管模型与账单流水'
+                  : '登录后查看余额与消费记录'
               }}
             </div>
           </div>

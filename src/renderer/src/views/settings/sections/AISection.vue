@@ -74,7 +74,7 @@ async function toggleAiEnabled(enabled: boolean): Promise<void> {
                 agentStore.config.enabled === false
                   ? '已停用 AI 服务'
                   : agentStore.config.routeMode === 'managed_proxy'
-                    ? `官方托管 · ${fishWallet.signedIn ? `${formatFishAmount(fishWallet.balanceMilli)} 小鱼干` : '未登录'}`
+                    ? `澜音官方 · ${fishWallet.signedIn ? `${formatFishAmount(fishWallet.balanceMilli)} 小鱼干` : '未登录'}`
                     : agentStore.isConfigured
                       ? `已就绪 · ${agentStore.currentProviderPreset.label}`
                       : '待连接密钥'

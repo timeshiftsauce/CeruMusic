@@ -5,6 +5,8 @@ import { RefreshCw, X } from 'lucide-vue-next'
 import {
   coinStackCountForMilli,
   formatFishAmount,
+  formatLedgerRemark,
+  formatLedgerTokenMeta,
   formatYuanPrice,
   type FishLedgerFilter,
   type FishLedgerItem,
@@ -31,13 +33,13 @@ let balanceTween: gsap.core.Tween | null = null
 const filterOptions = [
   { value: 'all', label: '全部' },
   { value: 'in', label: '充值入账' },
-  { value: 'out', label: 'AI 消耗' }
+  { value: 'out', label: '消费记录' }
 ]
 
 const statusBadge = computed(() => {
   if (fishWallet.isFrozen) return { text: '账户已冻结', cls: 'danger' }
-  if (fishWallet.hasSufficientBalance) return { text: '托管可用', cls: 'ok' }
-  return { text: '需充值使用', cls: 'warn' }
+  if (fishWallet.hasSufficientBalance) return { text: '余额充足', cls: 'ok' }
+  return { text: '余额不足', cls: 'warn' }
 })
 
 watch(
@@ -150,7 +152,7 @@ function handleLogin(): void {
                 <div class="fw-guest">
                   <div>
                     <h4>登录解锁小鱼干钱包</h4>
-                    <p>官方托管模型需登录澜音账号并充值使用；自带 API Key 免登录直连。</p>
+                    <p>澜音官方模型需登录并充值小鱼干使用；自带 Key 可免登录直连。</p>
                   </div>
                   <ShButton variant="brand" size="sm" @click="handleLogin">
                     立即登录澜音账号
@@ -173,10 +175,10 @@ function handleLogin(): void {
                   <p class="fw-hero-hint" :class="{ danger: fishWallet.isFrozen }">
                     {{
                       fishWallet.isFrozen
-                        ? fishWallet.wallet?.freezeReason || '当前钱包已被冻结，无法发起托管请求。'
+                        ? fishWallet.wallet?.freezeReason || '当前钱包已冻结，暂无法发起对话。'
                         : fishWallet.hasSufficientBalance
-                          ? '可用于小酱官方托管模型对话、搜歌与歌单工具调用。'
-                          : '新账号无免费赠送，充值小鱼干后即可使用官方托管模型；自带 API Key 不受限制。'
+                          ? '无需配置，开箱即用，按实际对话与搜索用量扣小鱼干。'
+                          : '新账号无免费赠送，充值小鱼干后即可使用澜音官方对话；自带 Key 不受限制。'
                     }}
                   </p>
                 </div>
@@ -303,11 +305,11 @@ function handleLogin(): void {
                     />
                   </div>
                   <div class="ledger-main">
-                    <div class="ledger-remark">{{ item.remark }}</div>
+                    <div class="ledger-remark">{{ formatLedgerRemark(item.remark) }}</div>
                     <div class="ledger-meta">
                       {{ formatLedgerTime(item.createdAt) }}
-                      <template v-if="item.inputTokens != null && item.outputTokens != null">
-                        · IN {{ item.inputTokens }} / OUT {{ item.outputTokens }}
+                      <template v-if="formatLedgerTokenMeta(item)">
+                        · {{ formatLedgerTokenMeta(item) }}
                       </template>
                     </div>
                   </div>
