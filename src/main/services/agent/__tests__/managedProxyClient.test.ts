@@ -391,6 +391,8 @@ describe('fish types & ManagedProxyClient', () => {
     expect(capturedUrl).toBe('https://api.example.com/api/ai/v1/tools/search')
     expect(capturedAuth).toBe('Bearer jwt_test')
     expect(capturedBody.query).toBe('澜音')
+    expect(capturedBody.ori_question).toBe('澜音')
+    expect(capturedBody.need_content).toBe(false)
     expect(res.results.length).toBeGreaterThan(0)
     expect(res.results[0].url).toBe('https://cerumusic.top/news')
     expect(onUsage).toHaveBeenCalledWith(

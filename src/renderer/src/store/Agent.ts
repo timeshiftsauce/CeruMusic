@@ -465,6 +465,7 @@ export const useAgentStore = defineStore('ceru-agent', () => {
     let authToken: string | undefined
     let apiBaseUrl: string | undefined
     let managedModelName: string | undefined
+    let managedSearchEnabled: boolean | undefined
     if (isManaged) {
       const fishWallet = useFishWalletStore()
       fishWallet.ensureInitialized()
@@ -499,6 +500,7 @@ export const useAgentStore = defineStore('ceru-agent', () => {
       managedModelName =
         fishWallet.findModel(config.value.managedModelKey)?.displayName ||
         config.value.managedModelName
+      managedSearchEnabled = fishWallet.managedSearchEnabled
     }
 
     isStreaming.value = true
@@ -509,7 +511,7 @@ export const useAgentStore = defineStore('ceru-agent', () => {
         sessionId: currentSessionId.value || undefined,
         prompt,
         liveContext,
-        ...(isManaged ? { authToken, apiBaseUrl, managedModelName } : {})
+        ...(isManaged ? { authToken, apiBaseUrl, managedModelName, managedSearchEnabled } : {})
       })
       currentSessionId.value = res.sessionId
       activeRunId.value = res.runId
@@ -764,9 +766,13 @@ export const useAgentStore = defineStore('ceru-agent', () => {
 
       case 'turn-usage': {
         if (event.sessionId !== currentSessionId.value) return
-        const msg = messages.value.find((m) => m.id === event.messageId)
-        if (msg) {
-          msg.usageMeta = event.usage
+        const isToolOnlyBilling =
+          event.usage.inputTokens === 0 && event.usage.outputTokens === 0
+        if (!isToolOnlyBilling) {
+          const msg = messages.value.find((m) => m.id === event.messageId)
+          if (msg) {
+            msg.usageMeta = event.usage
+          }
         }
         useFishWalletStore().applyUsageSettlement(event.usage)
         break

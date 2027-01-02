@@ -579,7 +579,9 @@ async function handleTest(): Promise<void> {
         <div class="ap-row has-top-line managed-models-row">
           <div class="row-label">
             <span class="title">澜音官方模型</span>
-            <span class="sub">无需配置密钥，按实际对话与缓存用量计费</span>
+            <span class="sub">
+              无需配置密钥，按实际对话与缓存用量计费<template v-if="fishWallet.managedSearchEnabled"> · 已接入官方联网搜索，约 {{ formatFishAmount(fishWallet.searchCostMilli, 3) }} 小鱼干/次（空结果免费）</template>
+            </span>
           </div>
           <div class="managed-model-list">
             <button

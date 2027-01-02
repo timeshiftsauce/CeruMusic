@@ -174,6 +174,7 @@ export default function aiEvents(mainWindow: BrowserWindow) {
         authToken?: string
         apiBaseUrl?: string
         managedModelName?: string
+        managedSearchEnabled?: boolean
       }
     ) => {
       return service.runChatTurn({
@@ -183,7 +184,8 @@ export default function aiEvents(mainWindow: BrowserWindow) {
         liveContext: payload.liveContext,
         authToken: payload.authToken,
         apiBaseUrl: payload.apiBaseUrl,
-        managedModelName: payload.managedModelName
+        managedModelName: payload.managedModelName,
+        managedSearchEnabled: payload.managedSearchEnabled
       })
     }
   )

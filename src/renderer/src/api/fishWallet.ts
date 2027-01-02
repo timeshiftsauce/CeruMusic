@@ -170,6 +170,10 @@ export async function fetchFishBootstrap(params: {
     return {
       serviceEnabled: true,
       minRequestMilli: 10,
+      managedSearchEnabled: true,
+      searchCostMilli: 20,
+      fetchCostMilli: 20,
+      fishPerYuanMilli: 2500,
       wallet: bucket ? { ...bucket.wallet } : null,
       models: MOCK_MODELS.map((m) => ({ ...m })),
       packages: MOCK_PACKAGES.map((p) => ({ ...p }))

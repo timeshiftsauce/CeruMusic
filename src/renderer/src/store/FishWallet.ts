@@ -33,6 +33,10 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
   const topupBusy = ref(false)
   const serviceEnabled = ref(true)
   const minRequestMilli = ref(10)
+  const managedSearchEnabled = ref(false)
+  const searchCostMilli = ref(20)
+  const fetchCostMilli = ref(20)
+  const fishPerYuanMilli = ref(2500)
   const error = ref<string | null>(null)
 
   const wallet = ref<FishWalletInfo | null>(null)
@@ -142,6 +146,10 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
       }
       serviceEnabled.value = data.serviceEnabled
       minRequestMilli.value = data.minRequestMilli
+      managedSearchEnabled.value = Boolean(data.managedSearchEnabled)
+      searchCostMilli.value = data.searchCostMilli ?? 20
+      fetchCostMilli.value = data.fetchCostMilli ?? 20
+      fishPerYuanMilli.value = data.fishPerYuanMilli ?? 2500
       wallet.value = data.wallet
       models.value = data.models
       packages.value = data.packages
@@ -408,6 +416,10 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
     topupBusy,
     serviceEnabled,
     minRequestMilli,
+    managedSearchEnabled,
+    searchCostMilli,
+    fetchCostMilli,
+    fishPerYuanMilli,
     error,
     wallet,
     models,

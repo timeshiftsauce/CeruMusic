@@ -895,6 +895,7 @@ JSON 示例：
     authToken?: string
     apiBaseUrl?: string
     managedModelName?: string
+    managedSearchEnabled?: boolean
   }): Promise<{ runId: string; sessionId: string; messageId: string }> {
     const prompt = String(params.prompt || '').trim()
     if (!prompt) throw new Error('消息内容不能为空')
@@ -1174,7 +1175,9 @@ JSON 示例：
           let settledModelName = modelName
 
           const managedSearchAuth =
-            apiBaseUrl !== 'mock://fish' && params.authToken?.trim()
+            params.managedSearchEnabled !== false &&
+            apiBaseUrl !== 'mock://fish' &&
+            params.authToken?.trim()
               ? {
                   mode: 'managed_proxy' as const,
                   apiKey: params.authToken.trim(),

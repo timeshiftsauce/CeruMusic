@@ -406,6 +406,7 @@ export const desktopApi = {
       authToken?: string
       apiBaseUrl?: string
       managedModelName?: string
+      managedSearchEnabled?: boolean
     }): Promise<{ runId: string; sessionId: string; messageId: string }> =>
       ipcRenderer.invoke('agent:send-message', payload),
     cancelRun: (runId?: string): Promise<{ ok: boolean }> =>

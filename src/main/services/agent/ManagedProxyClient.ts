@@ -112,9 +112,9 @@ function buildMockReply(history: AgentMessage[]): string {
       .join(' ')
       .trim() || ''
   if (prompt.includes('歌') || prompt.includes('推荐') || prompt.includes('听')) {
-    return '好耶，已经帮你通过 PC 端小鱼干托管代理联调完成啦！当前为你准备了《夜曲》与《晴天》这两首温柔耐听的旋律，接入线上后端后就能直接调用全部搜歌、歌单和调音工具哦。'
+    return '好耶，已经帮你通过 PC 端澜音官方联调完成啦！当前为你准备了《夜曲》与《晴天》这两首温柔耐听的旋律，接入线上后端后就能直接调用全部搜歌、歌单和调音工具哦。'
   }
-  return `收到啦！「${prompt.slice(0, 32) || '测试消息'}」已成功走通 PC 端「官方小鱼干托管代理」双进程通道（Mock 沙盒预览），余额已实时扣除并记入流水。`
+  return `收到啦！「${prompt.slice(0, 32) || '测试消息'}」已成功走通 PC 端「澜音官方」双进程通道（Mock 沙盒预览），余额已实时扣除并记入流水。`
 }
 
 export async function* streamManagedProxyTurn(params: {
