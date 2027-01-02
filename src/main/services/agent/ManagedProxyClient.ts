@@ -199,10 +199,10 @@ export async function* streamManagedProxyTurn(params: {
       systemPrompt: params.systemPrompt,
       history: params.history,
       tools: params.tools,
-      ...(params.reasoningLevel ? { reasoningLevel: params.reasoningLevel } : {}),
+      ...(params.reasoningLevel ? { reasoning_level: params.reasoningLevel } : {}),
       ...(typeof params.temperature === 'number' ? { temperature: params.temperature } : {}),
       ...(typeof params.maxOutputTokens === 'number'
-        ? { maxOutputTokens: params.maxOutputTokens }
+        ? { max_tokens: params.maxOutputTokens }
         : {})
     }),
     signal: params.signal

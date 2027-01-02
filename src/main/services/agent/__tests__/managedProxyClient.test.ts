@@ -1,4 +1,7 @@
-import { describe, expect, jest, test } from '@jest/globals'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, jest, test } from '@jest/globals'
 import { z } from 'zod'
 import {
   coinStackCountForMilli,
@@ -12,6 +15,30 @@ import {
   type ManagedProxyChunk
 } from '../ManagedProxyClient'
 import type { InternalToolSpec } from '../ToolRegistry'
+
+jest.mock('electron', () => ({
+  app: {
+    getPath: () => os.tmpdir(),
+    getAppPath: () => process.cwd(),
+    getVersion: () => '2.7.0'
+  },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (plain: string) => Buffer.from(`dpapi:${plain}`, 'utf8'),
+    decryptString: (buf: Buffer) => buf.toString('utf8').replace(/^dpapi:/, '')
+  }
+}))
+
+// Lazy import after electron mock
+import { AgentStore } from '../AgentStore'
+
+const tmpDirs: string[] = []
+afterEach(() => {
+  while (tmpDirs.length > 0) {
+    const dir = tmpDirs.pop()
+    if (dir && fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 function buildSseResponse(events: string[], status = 200): Response {
   const encoder = new TextEncoder()
@@ -152,19 +179,79 @@ describe('fish types & ManagedProxyClient', () => {
     })
   })
 
-  test('maps 402 / 403 / 410 HTTP errors to structured ManagedProxyError', async () => {
+  test('sends exact ceru-backend ProxyChatRequestInput contract fields', async () => {
+    let capturedUrl = ''
+    let capturedHeaders: Record<string, string> = {}
+    let capturedBody: Record<string, unknown> = {}
+
+    const mockFetch = jest.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      capturedUrl = String(url)
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>
+      capturedBody = JSON.parse(String(init?.body ?? '{}'))
+      return buildSseResponse(['data: [DONE]\n\n'])
+    }) as unknown as typeof fetch
+
+    for await (const _ of streamManagedProxyTurn({
+      apiBaseUrl: 'https://api.example.com/api/',
+      authToken: 'jwt_contract_test',
+      modelKey: 'ceru-deepseek-v4',
+      modelName: 'DeepSeek V4 (极速)',
+      systemPrompt: 'sys_prompt',
+      history: [
+        {
+          id: 'u1',
+          role: 'user',
+          parts: [{ type: 'text', text: 'hello' }],
+          createdAt: 100
+        }
+      ],
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'player_pause',
+            description: 'pause',
+            parameters: { type: 'object', properties: {} }
+          }
+        }
+      ],
+      reasoningLevel: 'high',
+      temperature: 0.4,
+      maxOutputTokens: 1024,
+      fetchFn: mockFetch
+    })) {
+      // consume stream
+    }
+
+    expect(capturedUrl).toBe('https://api.example.com/api/ai/v1/chat/completions')
+    expect(capturedHeaders.Authorization).toBe('Bearer jwt_contract_test')
+    expect(capturedBody).toMatchObject({
+      modelKey: 'ceru-deepseek-v4',
+      systemPrompt: 'sys_prompt',
+      reasoning_level: 'high',
+      temperature: 0.4,
+      max_tokens: 1024
+    })
+    expect(capturedBody).not.toHaveProperty('reasoningLevel')
+    expect(capturedBody).not.toHaveProperty('maxOutputTokens')
+    expect(Array.isArray(capturedBody.history)).toBe(true)
+    expect(Array.isArray(capturedBody.tools)).toBe(true)
+  })
+
+  test('maps 401 / 402 / 403 / 410 / 429 / 503 HTTP errors to structured ManagedProxyError', async () => {
     for (const [status, code] of [
+      [401, 'UNAUTHENTICATED'],
       [402, 'INSUFFICIENT_FISH'],
       [403, 'WALLET_FROZEN'],
-      [410, 'MODEL_DISABLED']
+      [410, 'MODEL_DISABLED'],
+      [429, 'RATE_LIMITED'],
+      [503, 'AI_SERVICE_PAUSED']
     ] as const) {
       const mockFetch = jest.fn(async () =>
         new Response(
           JSON.stringify({
-            errorCode: code,
             message: `err_${code}`,
-            balanceMilli: 0,
-            requiredMilli: 10
+            ...(status === 402 ? { balanceMilli: 0, requiredMilli: 10 } : {})
           }),
           { status, headers: { 'Content-Type': 'application/json' } }
         )
@@ -184,11 +271,41 @@ describe('fish types & ManagedProxyClient', () => {
         name: 'ManagedProxyError',
         code,
         statusCode: status,
-        balanceMilli: 0,
-        requiredMilli: 10
+        ...(status === 402 ? { balanceMilli: 0, requiredMilli: 10 } : {})
       })
       expect(new ManagedProxyError({ code, message: 'x' }).code).toBe(code)
     }
+  })
+
+  test('AgentStore persists managed_proxy config and never stores authToken on disk', async () => {
+    const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ceru-agent-store-'))
+    tmpDirs.push(baseDir)
+    const store = new AgentStore(baseDir)
+    const updated = await store.updateConfig({
+      routeMode: 'managed_proxy',
+      managedModelKey: 'ceru-claude-sonnet',
+      managedModelName: 'Claude Sonnet 5.5',
+      ...({ authToken: 'secret_jwt_should_not_persist' } as any)
+    })
+
+    expect(updated.routeMode).toBe('managed_proxy')
+    expect(updated.managedModelKey).toBe('ceru-claude-sonnet')
+    expect(updated.managedModelName).toBe('Claude Sonnet 5.5')
+
+    const reloaded = new AgentStore(baseDir).getConfig()
+    expect(reloaded.routeMode).toBe('managed_proxy')
+    expect(reloaded.managedModelKey).toBe('ceru-claude-sonnet')
+    expect(reloaded.managedModelName).toBe('Claude Sonnet 5.5')
+
+    const rawFiles = fs
+      .readdirSync(baseDir)
+      .map((f) => path.join(baseDir, f))
+      .filter((p) => fs.statSync(p).isFile())
+      .map((p) => fs.readFileSync(p, 'utf8'))
+      .join('\n')
+    expect(rawFiles).toContain('managed_proxy')
+    expect(rawFiles).not.toContain('secret_jwt_should_not_persist')
+    expect(rawFiles).not.toContain('authToken')
   })
 
   test('supports mock://fish sandbox streaming cleanly with usage settlement', async () => {

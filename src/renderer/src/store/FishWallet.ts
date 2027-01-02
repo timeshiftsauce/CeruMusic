@@ -48,6 +48,7 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
   const celebrationEvent = ref<FishRechargeCelebrationEvent | null>(null)
 
   let refreshEpoch = 0
+  let activeRefreshAuthKey = ''
   let observedUserId = ''
   let observedBalanceMilli: number | null = null
   let initialized = false
@@ -121,6 +122,7 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
     const expectedSignedIn = signedIn.value
     const expectedUser = currentUserId.value
     const expectedFilter = ledgerFilter.value
+    activeRefreshAuthKey = `${expectedSignedIn ? 1 : 0}:${expectedUser}`
     const prevUser = observedUserId
     const prevBalance = observedBalanceMilli
 
@@ -201,6 +203,7 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
     } finally {
       if (epoch === refreshEpoch) {
         loading.value = false
+        activeRefreshAuthKey = ''
       }
     }
   }
@@ -383,7 +386,7 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
 
   watch(
     () => `${signedIn.value ? 1 : 0}:${currentUserId.value}`,
-    () => {
+    (nextKey) => {
       if (!signedIn.value) {
         wallet.value = null
         ledgers.value = []
@@ -392,6 +395,7 @@ export const useFishWalletStore = defineStore('ceru-fish-wallet', () => {
         observedUserId = ''
         observedBalanceMilli = null
       }
+      if (loading.value && activeRefreshAuthKey === nextKey) return
       void refresh(true)
     }
   )

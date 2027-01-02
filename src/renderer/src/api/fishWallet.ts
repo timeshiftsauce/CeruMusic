@@ -175,7 +175,8 @@ export async function fetchFishBootstrap(params: {
       packages: MOCK_PACKAGES.map((p) => ({ ...p }))
     }
   }
-  const raw = await getCeruFishRequest().getPublic('/ai/bootstrap')
+  const baseOverride = FISH_API_BASE_URL !== CERU_API_RESOURCE ? { baseURL: FISH_API_BASE_URL } : undefined
+  const raw = await getCeruFishRequest().getPublic('/ai/bootstrap', baseOverride)
   return unwrapPayload<FishBootstrapPayload>(raw)
 }
 
@@ -204,6 +205,7 @@ export async function fetchFishLedger(params: {
     }
   }
   const raw = await getCeruFishRequest().get('/ai/wallet/ledger', {
+    ...(FISH_API_BASE_URL !== CERU_API_RESOURCE ? { baseURL: FISH_API_BASE_URL } : {}),
     params: { filter: params.filter, page, pageSize }
   })
   return unwrapPayload<FishLedgerPage>(raw)
