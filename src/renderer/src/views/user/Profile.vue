@@ -83,6 +83,33 @@
         </div>
       </t-form>
 
+      <section class="security-section fish-wallet-section">
+        <div class="security-header">
+          <h2>小鱼干钱包</h2>
+          <p class="security-hint">
+            用于澜音「小酱」官方托管模型对话与工具调用；自带 API Key 不受限制、免充值直连。
+          </p>
+        </div>
+        <button type="button" class="security-row fish-wallet-entry" @click="fishWallet.openWalletModal()">
+          <FishIcon :size="30" variant="coin-face" />
+          <div class="row-main">
+            <div class="row-label">
+              {{ fishWallet.signedIn ? `${formatFishAmount(fishWallet.balanceMilli)} 小鱼干` : '登录查看小鱼干余额' }}
+            </div>
+            <div class="row-sub">
+              {{
+                fishWallet.signedIn
+                  ? fishWallet.hasSufficientBalance
+                    ? '余额可用 · 点击充值或查看明细'
+                    : '新账号无免费赠送 · 点击前往充值'
+                  : '登录后解锁官方托管模型与账单流水'
+              }}
+            </div>
+          </div>
+          <span class="row-arrow" aria-hidden="true">→</span>
+        </button>
+      </section>
+
       <section class="security-section">
         <div class="security-header">
           <h2>账号安全</h2>
@@ -120,6 +147,9 @@
 import { ref, computed, onActivated, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@renderer/store/Auth'
+import { useFishWalletStore } from '@renderer/store/FishWallet'
+import { formatFishAmount } from '@common/fish/types'
+import FishIcon from '@renderer/components/fish/FishIcon.vue'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import defaultAvatar from '@renderer/assets/user.webp'
 import displayName from '@renderer/utils/auth/displayName'
@@ -127,6 +157,7 @@ import logtoConfig from '@renderer/config'
 
 const router = useRouter()
 const authStore = useAuthStore()
+const fishWallet = useFishWalletStore()
 const loading = ref(false)
 const avatarUploading = ref(false)
 const fileInput = ref<HTMLInputElement>()
@@ -300,6 +331,7 @@ function openAccountFlow(item: SecurityItem) {
 }
 
 onActivated(() => {
+  fishWallet.ensureInitialized()
   if (authStore.user) {
     formData.name = displayName(authStore.user)
     // 假设 custom_data 中存储了这些扩展信息
@@ -618,5 +650,12 @@ const handleCancel = () => {
 .security-row:hover .row-arrow {
   transform: translate(2px, -2px);
   color: var(--td-brand-color, #006eff);
+}
+
+.fish-wallet-entry {
+  width: 100%;
+  border: 1px solid var(--td-component-stroke, rgba(0, 0, 0, 0.08));
+  border-radius: 12px;
+  background: var(--td-bg-color-container, transparent);
 }
 </style>

@@ -171,13 +171,19 @@ export default function aiEvents(mainWindow: BrowserWindow) {
         sessionId?: string
         prompt: string
         liveContext?: AgentLiveContextSnapshot | null
+        authToken?: string
+        apiBaseUrl?: string
+        managedModelName?: string
       }
     ) => {
       return service.runChatTurn({
         sender: event.sender,
         sessionId: payload.sessionId,
         prompt: payload.prompt,
-        liveContext: payload.liveContext
+        liveContext: payload.liveContext,
+        authToken: payload.authToken,
+        apiBaseUrl: payload.apiBaseUrl,
+        managedModelName: payload.managedModelName
       })
     }
   )

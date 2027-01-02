@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { gsap } from 'gsap'
 import { ArrowUpRight, Check, ChevronRight, Lock, RotateCw } from 'lucide-vue-next'
 import { useAgentStore } from '@renderer/store/Agent'
+import { useFishWalletStore } from '@renderer/store/FishWallet'
+import { useAuthStore } from '@renderer/store/Auth'
+import { formatFishAmount, type AgentRouteMode } from '@common/fish/types'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import {
   AGENT_PROVIDER_PRESETS,
   type AgentModelListResult,
   type AgentProviderId
 } from '@common/agent/types'
+import FishCurrencyPill from '@renderer/components/fish/FishCurrencyPill.vue'
 import ShButton from './ui/ShButton.vue'
 import ShExpand from './ui/ShExpand.vue'
 import ShInput from './ui/ShInput.vue'
@@ -31,6 +35,13 @@ const emit = defineEmits<{
 }>()
 
 const agentStore = useAgentStore()
+const fishWallet = useFishWalletStore()
+const authStore = useAuthStore()
+
+const routeModeOptions = [
+  { value: 'managed_proxy', label: '官方小鱼干托管' },
+  { value: 'custom_byok', label: '自带 API Key' }
+]
 
 const KEY_PORTAL_LINKS: Partial<Record<AgentProviderId, { url: string; label: string }>> = {
   deepseek: {
@@ -80,6 +91,9 @@ const keyBoxRef = ref<HTMLElement | null>(null)
 let flashTimer: number | null = null
 
 const draft = reactive({
+  routeMode: (agentStore.config.routeMode ?? 'custom_byok') as AgentRouteMode,
+  managedModelKey: agentStore.config.managedModelKey || 'ceru-deepseek-v4',
+  managedModelName: agentStore.config.managedModelName || 'DeepSeek V4 (极速)',
   provider: agentStore.config.provider as AgentProviderId,
   apiKey: agentStore.config.apiKey || '',
   baseURL: agentStore.config.baseURL || '',
@@ -94,6 +108,9 @@ const draft = reactive({
 watch(
   () => agentStore.config,
   (cfg) => {
+    draft.routeMode = (cfg.routeMode ?? 'custom_byok') as AgentRouteMode
+    draft.managedModelKey = cfg.managedModelKey || 'ceru-deepseek-v4'
+    draft.managedModelName = cfg.managedModelName || 'DeepSeek V4 (极速)'
     draft.provider = cfg.provider
     draft.apiKey = cfg.apiKey || ''
     draft.baseURL = cfg.baseURL || ''
@@ -106,6 +123,29 @@ watch(
   },
   { deep: true }
 )
+
+const isManagedMode = computed(() => draft.routeMode === 'managed_proxy')
+
+onMounted(() => {
+  fishWallet.ensureInitialized()
+})
+
+function onRouteModeChange(mode: string): void {
+  draft.routeMode = mode === 'managed_proxy' ? 'managed_proxy' : 'custom_byok'
+  if (draft.routeMode === 'managed_proxy') {
+    fishWallet.ensureInitialized()
+    const picked = fishWallet.findModel(draft.managedModelKey) ?? fishWallet.activeModels[0]
+    if (picked) {
+      draft.managedModelKey = picked.modelKey
+      draft.managedModelName = picked.displayName
+    }
+  }
+}
+
+function selectManagedModel(modelKey: string, displayName: string): void {
+  draft.managedModelKey = modelKey
+  draft.managedModelName = displayName
+}
 
 const isExtraProvider = computed(
   () => draft.provider !== 'deepseek' && draft.provider !== 'siliconflow'
@@ -242,6 +282,30 @@ function openExternalUrl(url: string): void {
 }
 
 async function handleSave(): Promise<void> {
+  if (isManagedMode.value) {
+    const picked = fishWallet.findModel(draft.managedModelKey)
+    if (!draft.managedModelKey.trim()) {
+      MessagePlugin.warning('请选择一个官方托管模型')
+      return
+    }
+    saving.value = true
+    try {
+      await agentStore.updateConfig({
+        routeMode: 'managed_proxy',
+        managedModelKey: draft.managedModelKey.trim(),
+        managedModelName: picked?.displayName || draft.managedModelName.trim(),
+        customInstructions: draft.customInstructions,
+        showTopbarEntry: draft.showTopbarEntry
+      })
+      MessagePlugin.success('已切换至官方小鱼干托管线路')
+      emit('saved')
+    } catch (error) {
+      MessagePlugin.error(error instanceof Error ? error.message : '保存失败')
+    } finally {
+      saving.value = false
+    }
+    return
+  }
   if (currentPreset.value.requiresApiKey && !draft.apiKey.trim()) {
     shakeKeyField()
     MessagePlugin.warning(`请先填入 ${currentPreset.value.label} 的密钥`)
@@ -250,6 +314,7 @@ async function handleSave(): Promise<void> {
   saving.value = true
   try {
     await agentStore.updateConfig({
+      routeMode: 'custom_byok',
       provider: draft.provider,
       apiKey: draft.apiKey.trim(),
       baseURL: draft.baseURL.trim() || currentPreset.value.defaultBaseURL,
@@ -305,6 +370,57 @@ async function handleTest(): Promise<void> {
   <!-- Mode A: Minimalist Apple Setup Sheet inside Drawer -->
   <ShSmoothSize v-if="props.compact">
     <div class="ap-compact-setup">
+      <ShSegmented
+        :model-value="draft.routeMode"
+        :options="routeModeOptions"
+        block
+        @update:model-value="onRouteModeChange"
+      />
+
+      <template v-if="isManagedMode">
+        <div class="managed-compact-wallet">
+          <FishCurrencyPill
+            :amount-text="fishWallet.signedIn ? formatFishAmount(fishWallet.balanceMilli) : '未登录'"
+            :unit-label="fishWallet.signedIn ? '小鱼干' : ''"
+            compact
+            clickable
+            @click="fishWallet.openWalletModal()"
+          />
+          <button
+            type="button"
+            class="apple-link"
+            @click="fishWallet.signedIn ? fishWallet.openWalletModal() : authStore.login()"
+          >
+            {{ fishWallet.signedIn ? '去充值 / 明细' : '立即登录' }}
+          </button>
+        </div>
+
+        <div class="managed-model-list compact">
+          <button
+            v-for="m in fishWallet.models"
+            :key="m.modelKey"
+            type="button"
+            class="managed-model-card"
+            :class="{ active: draft.managedModelKey === m.modelKey, disabled: !m.enabled }"
+            :disabled="!m.enabled"
+            @click="selectManagedModel(m.modelKey, m.displayName)"
+          >
+            <div class="mm-top">
+              <span class="mm-name">{{ m.displayName }}</span>
+              <span class="mm-price">{{ m.estimatedPerTurnLabel }}</span>
+            </div>
+            <span class="mm-desc">{{ m.enabled ? m.description : m.maintenanceMessage || '维护中' }}</span>
+          </button>
+        </div>
+
+        <div class="compact-cta">
+          <ShButton variant="brand" size="lg" block :loading="saving" @click="handleSave">
+            使用所选托管模型
+          </ShButton>
+        </div>
+      </template>
+
+      <template v-else>
       <ShSegmented
         :model-value="activeTopSegment"
         :options="topSegmentOptions"
@@ -407,14 +523,126 @@ async function handleTest(): Promise<void> {
           </Transition>
         </button>
       </div>
+      </template>
     </div>
   </ShSmoothSize>
 
   <!-- Mode B: Self-Contained macOS Sequoia System Settings Inset Grouped Card -->
   <ShSmoothSize v-else>
     <div class="ap-inset-group">
-      <!-- Row 1: Service Segmented -->
+      <!-- Route Mode Switcher -->
       <div class="ap-row">
+        <div class="row-label">
+          <span class="title">接入线路</span>
+          <span class="sub">官方小鱼干托管免填密钥，按需充值；自带 API Key 免费直连</span>
+        </div>
+        <div class="row-control">
+          <ShSegmented
+            :model-value="draft.routeMode"
+            :options="routeModeOptions"
+            @update:model-value="onRouteModeChange"
+          />
+        </div>
+      </div>
+
+      <template v-if="isManagedMode">
+        <div class="ap-row has-top-line">
+          <div class="row-label">
+            <span class="title">小鱼干余额</span>
+            <span class="sub">
+              {{
+                !fishWallet.signedIn
+                  ? '使用官方托管模型需先登录澜音账号并充值小鱼干'
+                  : fishWallet.hasSufficientBalance
+                    ? '余额充足，可随时发起托管对话（欢迎语/标题后台不扣费）'
+                    : '新账号无免费赠送，充值后即可使用官方托管模型'
+              }}
+            </span>
+          </div>
+          <div class="row-control managed-wallet-ctrl">
+            <FishCurrencyPill
+              :amount-text="fishWallet.signedIn ? formatFishAmount(fishWallet.balanceMilli) : '未登录'"
+              :unit-label="fishWallet.signedIn ? '小鱼干' : ''"
+              clickable
+              @click="fishWallet.openWalletModal()"
+            />
+            <ShButton
+              variant="secondary"
+              size="sm"
+              @click="fishWallet.signedIn ? fishWallet.openWalletModal() : authStore.login()"
+            >
+              {{ fishWallet.signedIn ? '充值 / 账本' : '登录账号' }}
+            </ShButton>
+          </div>
+        </div>
+
+        <div class="ap-row has-top-line managed-models-row">
+          <div class="row-label">
+            <span class="title">官方托管模型</span>
+            <span class="sub">由澜音后台统一维护渠道与价格</span>
+          </div>
+          <div class="managed-model-list">
+            <button
+              v-for="m in fishWallet.models"
+              :key="m.modelKey"
+              type="button"
+              class="managed-model-card"
+              :class="{ active: draft.managedModelKey === m.modelKey, disabled: !m.enabled }"
+              :disabled="!m.enabled"
+              @click="selectManagedModel(m.modelKey, m.displayName)"
+            >
+              <div class="mm-top">
+                <span class="mm-name">{{ m.displayName }}</span>
+                <span class="mm-price">{{ m.estimatedPerTurnLabel }}</span>
+              </div>
+              <span class="mm-desc">{{ m.enabled ? m.description : m.maintenanceMessage || '维护中' }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ap-row has-top-line">
+          <div class="row-label">
+            <span class="title">听歌口味偏好</span>
+            <span class="sub">小酱推歌和组歌单时会参考你的喜好</span>
+          </div>
+          <div class="row-control wide">
+            <ShInput
+              v-model="draft.customInstructions"
+              clearable
+              placeholder="例如：偏爱周杰伦、日音与爵士，不听 DJ 慢摇"
+            />
+          </div>
+        </div>
+
+        <div class="ap-row has-top-line">
+          <div class="row-label">
+            <span class="title">在标题栏显示小酱</span>
+            <span class="sub">关闭后仍可随时按 Ctrl + J 呼出</span>
+          </div>
+          <div class="row-control">
+            <ShSwitch
+              :model-value="draft.showTopbarEntry"
+              @update:model-value="onToggleTopbar"
+            />
+          </div>
+        </div>
+
+        <div class="ap-card-footer has-top-line">
+          <span class="vault-hint">
+            <Lock :size="12" />
+            <span>托管请求携带短期身份凭证，不在本地存储密钥</span>
+          </span>
+          <div class="footer-btns">
+            <ShButton variant="brand" size="sm" :loading="saving" @click="handleSave">
+              保存托管设置
+            </ShButton>
+          </div>
+        </div>
+      </template>
+
+      <template v-else>
+      <!-- Row 1: Service Segmented -->
+      <div class="ap-row has-top-line">
         <div class="row-label">
           <span class="title">智能服务</span>
           <span class="sub">推荐使用 DeepSeek 或硅基流动（国内直连）</span>
@@ -600,6 +828,7 @@ async function handleTest(): Promise<void> {
           </ShButton>
         </div>
       </div>
+      </template>
     </div>
   </ShSmoothSize>
 </template>
@@ -995,6 +1224,92 @@ async function handleTest(): Promise<void> {
 @keyframes apSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.managed-compact-wallet {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.managed-wallet-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.managed-models-row {
+  flex-direction: column;
+  align-items: stretch !important;
+  gap: 10px;
+}
+
+.managed-model-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+
+  &.compact {
+    grid-template-columns: 1fr;
+  }
+}
+
+.managed-model-card {
+  appearance: none;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ap-card-sub, rgba(0, 0, 0, 0.03));
+  border: 1px solid var(--ap-hairline, rgba(0, 0, 0, 0.08));
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: inherit;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    border-color: rgba(242, 107, 78, 0.5);
+  }
+
+  &.active {
+    border-color: #f26b4e;
+    background: rgba(250, 142, 115, 0.09);
+  }
+
+  &.disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .mm-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mm-name {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .mm-price {
+    font-size: 11px;
+    font-weight: 600;
+    color: #d9623f;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mm-desc {
+    font-size: 11.5px;
+    color: var(--ap-text-2, #667085);
+    line-height: 1.4;
   }
 }
 

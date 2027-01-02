@@ -2,7 +2,10 @@
 import { onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAgentStore } from '@renderer/store/Agent'
+import { useFishWalletStore } from '@renderer/store/FishWallet'
+import { formatFishAmount } from '@common/fish/types'
 import { openXiaojiangUpgradeGuide } from '@renderer/services/xiaojiangOnboarding'
+import FishCurrencyPill from '@renderer/components/fish/FishCurrencyPill.vue'
 import AgentModelConfigPanel from '@renderer/components/AI/AgentModelConfigPanel.vue'
 import AgentSkillsPanel from '@renderer/components/AI/AgentSkillsPanel.vue'
 import AgentToolsPanel from '@renderer/components/AI/AgentToolsPanel.vue'
@@ -15,6 +18,7 @@ import '@renderer/components/AI/ui/shadcn.scss'
 const route = useRoute()
 const router = useRouter()
 const agentStore = useAgentStore()
+const fishWallet = useFishWalletStore()
 
 const subTab = ref<'skills' | 'safety'>('skills')
 const subSlideName = ref<'ap-sub-right' | 'ap-sub-left'>('ap-sub-right')
@@ -42,6 +46,7 @@ watch(
 
 onMounted(async () => {
   await agentStore.init(router)
+  fishWallet.ensureInitialized()
   void agentStore.refreshSkills()
   void agentStore.refreshTools()
 })
@@ -68,9 +73,11 @@ async function toggleAiEnabled(enabled: boolean): Promise<void> {
               {{
                 agentStore.config.enabled === false
                   ? '已停用 AI 服务'
-                  : agentStore.isConfigured
-                    ? `已就绪 · ${agentStore.currentProviderPreset.label}`
-                    : '待连接密钥'
+                  : agentStore.config.routeMode === 'managed_proxy'
+                    ? `官方托管 · ${fishWallet.signedIn ? `${formatFishAmount(fishWallet.balanceMilli)} 小鱼干` : '未登录'}`
+                    : agentStore.isConfigured
+                      ? `已就绪 · ${agentStore.currentProviderPreset.label}`
+                      : '待连接密钥'
               }}
             </span>
           </div>
@@ -81,6 +88,13 @@ async function toggleAiEnabled(enabled: boolean): Promise<void> {
       </div>
 
       <div style="display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap;">
+        <FishCurrencyPill
+          :amount-text="fishWallet.signedIn ? formatFishAmount(fishWallet.balanceMilli) : '未登录'"
+          :unit-label="fishWallet.signedIn ? '小鱼干' : ''"
+          compact
+          clickable
+          @click="fishWallet.openWalletModal()"
+        />
         <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--ap-text-2); cursor: pointer;">
           <span>启用 AI</span>
           <ShSwitch

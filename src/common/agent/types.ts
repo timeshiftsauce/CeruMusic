@@ -1,3 +1,7 @@
+import type { AgentRouteMode, AgentUsageMeta } from '@common/fish/types'
+
+export type { AgentRouteMode, AgentUsageMeta }
+
 export type AgentProviderId =
   | 'deepseek'
   | 'openai'
@@ -220,6 +224,12 @@ export function supportsReasoningControl(config: Pick<AgentConfig, 'provider'>):
 export interface AgentConfig {
   /** Master switch controlling whether Host AI service is enabled (default `true`). */
   enabled?: boolean
+  /** 路由模式：官方小鱼干托管代理 vs 自带 API Key（默认保留 BYOK，兼容存量用户） */
+  routeMode?: AgentRouteMode
+  /** 托管模式下选中的后端模型 Key */
+  managedModelKey?: string
+  /** 托管模式下选中的模型显示名（仅展示兜底） */
+  managedModelName?: string
   provider: AgentProviderId
   apiKey: string
   baseURL: string
@@ -254,6 +264,9 @@ export interface AgentConfig {
 
 export const DEFAULT_AGENT_CONFIG: AgentConfig = {
   enabled: true,
+  routeMode: 'custom_byok',
+  managedModelKey: 'ceru-deepseek-v4',
+  managedModelName: 'DeepSeek V4 (极速)',
   provider: 'deepseek',
   apiKey: '',
   baseURL: AGENT_PROVIDER_PRESETS.deepseek.defaultBaseURL,
@@ -390,6 +403,8 @@ export interface AgentMessage {
   createdAt: number
   status?: 'streaming' | 'completed' | 'cancelled' | 'error'
   error?: string
+  errorCode?: string
+  usageMeta?: AgentUsageMeta
 }
 
 export interface AgentSessionSummary {
@@ -630,12 +645,20 @@ export type AgentStreamEvent =
       followUps: AgentFollowUpSuggestion[]
     }
   | {
+      type: 'turn-usage'
+      runId: string
+      sessionId: string
+      messageId: string
+      usage: AgentUsageMeta
+    }
+  | {
       type: 'turn-finish'
       runId: string
       sessionId: string
       messageId: string
       status: 'completed' | 'cancelled' | 'error'
       error?: string
+      errorCode?: string
     }
 
 export interface RendererToolInvokeRequest {

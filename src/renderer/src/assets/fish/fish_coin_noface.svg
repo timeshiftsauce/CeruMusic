@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <clipPath id="fcn_bodyClip">
+      <path d="M42.96 130.77 C43.42 116.46 62.35 90.85 93.50 83.92 C121.19 77.69 154.65 88.54 180.96 116.00 C189.73 109.54 199.88 103.08 207.27 104.00 C212.35 104.69 212.35 112.31 208.65 121.08 C205.42 128.46 201.27 132.62 199.88 135.85 C201.27 139.08 205.42 143.23 208.65 151.08 C212.35 159.38 210.96 166.77 205.88 167.23 C198.04 167.69 188.81 160.31 180.96 154.77 C161.58 171.85 133.88 182.92 105.04 180.62 C72.73 177.85 42.73 152.00 42.96 130.77 Z"/>
+    </clipPath>
+    <clipPath id="fcn_dorsalClip">
+      <path d="M102.04 83.69 C111.96 71.69 126.04 63.15 138.04 64.08 C147.27 64.77 153.73 76.31 155.12 91.54 C139.65 83.92 118.88 81.38 102.04 83.69 Z"/>
+    </clipPath>
+    <linearGradient id="fcn_outerRing" x1="128" y1="8" x2="128" y2="248" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FA967E"/>
+      <stop offset="100%" stop-color="#F78E74"/>
+    </linearGradient>
+    <linearGradient id="fcn_innerRing" x1="128" y1="25" x2="128" y2="231" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBB489"/>
+      <stop offset="100%" stop-color="#FCC794"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer coral coin rim -->
+  <circle cx="128" cy="128" r="120" fill="url(#fcn_outerRing)"/>
+  <!-- Cream bevel rim -->
+  <circle cx="128" cy="128" r="114.2" fill="#FDECCB"/>
+  <!-- Left specular highlight arc on cream bezel -->
+  <path d="M 38.4 64.5 A 109.2 109.2 0 0 0 38.4 191.5" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>
+  <!-- Thin inner coral ring -->
+  <circle cx="128" cy="128" r="103" fill="url(#fcn_innerRing)"/>
+  <!-- Warm butter-yellow coin disc -->
+  <circle cx="128" cy="128" r="98.4" fill="#FFECB2"/>
+
+  
+  <!-- Mint-green bottom-right drop shadow -->
+  <g transform="translate(3.8, 3.6)" opacity="0.95">
+    <path d="M102.04 83.69 C111.96 71.69 126.04 63.15 138.04 64.08 C147.27 64.77 153.73 76.31 155.12 91.54 C139.65 83.92 118.88 81.38 102.04 83.69 Z" fill="#AFD7B4" stroke="#AFD7B4" stroke-width="4.8" stroke-linejoin="round"/>
+    <path d="M112.65 178.77 C120.50 189.38 129.73 196.54 135.73 196.08 C142.19 195.62 145.88 187.08 146.35 174.62 C135.04 178.77 123.50 180.15 112.65 178.77 Z" fill="#AFD7B4" stroke="#AFD7B4" stroke-width="4.8" stroke-linejoin="round"/>
+    <path d="M42.96 130.77 C43.42 116.46 62.35 90.85 93.50 83.92 C121.19 77.69 154.65 88.54 180.96 116.00 C189.73 109.54 199.88 103.08 207.27 104.00 C212.35 104.69 212.35 112.31 208.65 121.08 C205.42 128.46 201.27 132.62 199.88 135.85 C201.27 139.08 205.42 143.23 208.65 151.08 C212.35 159.38 210.96 166.77 205.88 167.23 C198.04 167.69 188.81 160.31 180.96 154.77 C161.58 171.85 133.88 182.92 105.04 180.62 C72.73 177.85 42.73 152.00 42.96 130.77 Z" fill="#AFD7B4" stroke="#AFD7B4" stroke-width="5.2" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Dorsal fin (salmon pink + subtle highlight + coral outline) -->
+  <g>
+    <path d="M102.04 83.69 C111.96 71.69 126.04 63.15 138.04 64.08 C147.27 64.77 153.73 76.31 155.12 91.54 C139.65 83.92 118.88 81.38 102.04 83.69 Z" fill="#FCBDAE"/>
+    <path d="M108.04 81.38 C116.81 71.69 127.88 66.85 138.04 67.31" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" opacity="0.72" clip-path="url(#fcn_dorsalClip)"/>
+    <path d="M102.04 83.69 C111.96 71.69 126.04 63.15 138.04 64.08 C147.27 64.77 153.73 76.31 155.12 91.54 C139.65 83.92 118.88 81.38 102.04 83.69 Z" fill="none" stroke="#FA8E73" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+
+  <!-- Bottom pelvic fin (soft cream/white + coral outline) -->
+  <g>
+    <path d="M112.65 178.77 C120.50 189.38 129.73 196.54 135.73 196.08 C142.19 195.62 145.88 187.08 146.35 174.62 C135.04 178.77 123.50 180.15 112.65 178.77 Z" fill="#FFFFFF"/>
+    <path d="M112.65 178.77 C120.50 189.38 129.73 196.54 135.73 196.08 C142.19 195.62 145.88 187.08 146.35 174.62 C135.04 178.77 123.50 180.15 112.65 178.77 Z" fill="none" stroke="#FA8E73" stroke-width="4.8" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+
+  <!-- Main fish body: white belly + salmon two-tone upper & tail + inner white specular highlight + coral outline -->
+  <g>
+    <path d="M42.96 130.77 C43.42 116.46 62.35 90.85 93.50 83.92 C121.19 77.69 154.65 88.54 180.96 116.00 C189.73 109.54 199.88 103.08 207.27 104.00 C212.35 104.69 212.35 112.31 208.65 121.08 C205.42 128.46 201.27 132.62 199.88 135.85 C201.27 139.08 205.42 143.23 208.65 151.08 C212.35 159.38 210.96 166.77 205.88 167.23 C198.04 167.69 188.81 160.31 180.96 154.77 C161.58 171.85 133.88 182.92 105.04 180.62 C72.73 177.85 42.73 152.00 42.96 130.77 Z" fill="#FFFFFF"/>
+    <path d="M39.27 121.08 C62.35 119.23 86.58 121.08 108.50 130.77 C133.88 138.62 162.73 145.54 183.50 152.46 L216.96 172.77 L216.96 71.23 L39.27 71.23 Z" fill="#FCBDAE" clip-path="url(#fcn_bodyClip)"/>
+    <path d="M47.12 127.54 C48.96 112.31 67.42 93.15 95.12 86.92 C111.96 83.23 131.58 84.62 148.19 91.54" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" opacity="0.88" clip-path="url(#fcn_bodyClip)"/>
+    <path d="M42.96 130.77 C43.42 116.46 62.35 90.85 93.50 83.92 C121.19 77.69 154.65 88.54 180.96 116.00 C189.73 109.54 199.88 103.08 207.27 104.00 C212.35 104.69 212.35 112.31 208.65 121.08 C205.42 128.46 201.27 132.62 199.88 135.85 C201.27 139.08 205.42 143.23 208.65 151.08 C212.35 159.38 210.96 166.77 205.88 167.23 C198.04 167.69 188.81 160.31 180.96 154.77 C161.58 171.85 133.88 182.92 105.04 180.62 C72.73 177.85 42.73 152.00 42.96 130.77 Z" fill="none" stroke="#FA8E73" stroke-width="5.1" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+
+  <!-- Curved gill line -->
+  <path d="M112.65 99.38 C121.42 113.92 121.42 143.23 104.35 165.85" fill="none" stroke="#FA8E73" stroke-width="4.6" stroke-linecap="round"/>
+
+</svg>

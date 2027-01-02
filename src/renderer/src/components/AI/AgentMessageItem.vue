@@ -4,6 +4,8 @@ import { gsap } from 'gsap'
 import { AlertTriangle, Check, ChevronRight, Copy, Disc3, Play, X } from 'lucide-vue-next'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { useAgentStore } from '@renderer/store/Agent'
+import { useAuthStore } from '@renderer/store/Auth'
+import { formatFishAmount } from '@common/fish/types'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import { sanitizeAssistantText } from '@common/agent/toolNegotiation'
 import type {
@@ -71,9 +73,11 @@ const emit = defineEmits<{
   ): void
   (e: 'play-track', track: AgentTrackPreview): void
   (e: 'open-settings'): void
+  (e: 'open-wallet'): void
 }>()
 
 const agentStore = useAgentStore()
+const authStore = useAuthStore()
 const rootEl = ref<HTMLElement | null>(null)
 const expandedGroups = reactive<Record<string, boolean>>({})
 const expandedTrackGroups = reactive<Record<string, boolean>>({})
@@ -347,10 +351,21 @@ const isWaitingFirstToken = computed(
 const needsKeyCheckAction = computed(
   () =>
     Boolean(props.message.error) &&
+    !props.message.errorCode &&
     (props.message.error!.includes('Key') ||
       props.message.error!.includes('密钥') ||
       props.message.error!.includes('401'))
 )
+
+const isManagedGateError = computed(
+  () => props.message.status === 'error' && Boolean(props.message.errorCode)
+)
+
+const managedUsageFootnote = computed(() => {
+  const u = props.message.usageMeta
+  if (!u || props.message.status !== 'completed' || u.costMilli <= 0) return ''
+  return `消耗 ${formatFishAmount(u.costMilli, 3)} 小鱼干 · ${u.modelName}`
+})
 
 function toggleGroupExpand(key: string): void {
   expandedGroups[key] = !expandedGroups[key]
@@ -473,6 +488,9 @@ async function copyReply(): Promise<void> {
               <Copy v-else :size="11.5" />
               <span>{{ copied ? '已复制' : '复制' }}</span>
             </button>
+            <span v-if="managedUsageFootnote" class="ap-usage-note">
+              {{ managedUsageFootnote }}
+            </span>
           </div>
         </div>
 
@@ -618,8 +636,39 @@ async function copyReply(): Promise<void> {
         </div>
       </template>
 
+      <!-- Managed AI Gate / Billing Error Recovery Card -->
+      <div v-if="isManagedGateError" class="ap-confirm managed-gate">
+        <div class="confirm-head">
+          <span class="confirm-badge">
+            <AlertTriangle :size="13" />
+          </span>
+          <span class="confirm-title">{{ message.error || '托管请求未能完成' }}</span>
+        </div>
+        <div class="confirm-btns">
+          <ShButton
+            v-if="message.errorCode === 'UNAUTHENTICATED'"
+            variant="brand"
+            size="sm"
+            @click="authStore.login()"
+          >
+            登录澜音账号
+          </ShButton>
+          <ShButton
+            v-else-if="message.errorCode === 'INSUFFICIENT_FISH' || message.errorCode === 'WALLET_FROZEN'"
+            variant="brand"
+            size="sm"
+            @click="emit('open-wallet')"
+          >
+            {{ message.errorCode === 'WALLET_FROZEN' ? '查看钱包状态' : '前往充值小鱼干' }}
+          </ShButton>
+          <ShButton variant="secondary" size="sm" @click="emit('open-settings')">
+            切换自带 API Key
+          </ShButton>
+        </div>
+      </div>
+
       <!-- Whisper Caption on Failed Delivery -->
-      <div v-if="message.error && !fullAssistantText" class="imessage-failed-caption">
+      <div v-else-if="message.error && !fullAssistantText" class="imessage-failed-caption">
         <span>未能完成回复</span>
         <button
           v-if="needsKeyCheckAction"
@@ -687,6 +736,13 @@ async function copyReply(): Promise<void> {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
+}
+
+.ap-usage-note {
+  font-size: 11px;
+  color: var(--ap-text-3, rgba(120, 128, 144, 0.85));
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
 }
 
 .ap-bubble-wrap {

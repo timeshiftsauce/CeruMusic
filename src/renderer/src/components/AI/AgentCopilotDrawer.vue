@@ -21,6 +21,8 @@ import {
   X
 } from 'lucide-vue-next'
 import { useAgentStore } from '@renderer/store/Agent'
+import { useFishWalletStore } from '@renderer/store/FishWallet'
+import { formatFishAmount } from '@common/fish/types'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import { ControlAudioStore } from '@renderer/store/ControlAudio'
 import { useGlobalPlayStatusStore } from '@renderer/store/GlobalPlayStatus'
@@ -41,6 +43,7 @@ import ShButton from './ui/ShButton.vue'
 import ShExpand from './ui/ShExpand.vue'
 import ShTooltip from './ui/ShTooltip.vue'
 import AgentReasoningPicker from './ui/AgentReasoningPicker.vue'
+import FishCurrencyPill from '@renderer/components/fish/FishCurrencyPill.vue'
 import './ui/shadcn.scss'
 
 type DrawerView = 'chat' | 'history' | 'setup'
@@ -50,6 +53,7 @@ const hasPlayerBar = computed(() =>
   router.currentRoute.value.matched.some((route) => route.name === 'home')
 )
 const agentStore = useAgentStore()
+const fishWallet = useFishWalletStore()
 const audioStore = ControlAudioStore()
 const playStatus = useGlobalPlayStatusStore()
 
@@ -755,6 +759,14 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="nav-actions">
+          <FishCurrencyPill
+            v-if="agentStore.config.routeMode === 'managed_proxy' && activeView === 'chat'"
+            :amount-text="fishWallet.signedIn ? formatFishAmount(fishWallet.balanceMilli) : '登录'"
+            :unit-label="fishWallet.signedIn ? '小鱼干' : ''"
+            compact
+            clickable
+            @click="fishWallet.openWalletModal()"
+          />
           <template v-if="agentStore.isConfigured && activeView === 'chat'">
             <ShTooltip v-if="agentStore.messages.length > 0" content="新对话">
               <ShButton
@@ -957,6 +969,7 @@ onBeforeUnmount(() => {
                     "
                     @play-track="(trk) => agentStore.playPreviewTrack(trk)"
                     @open-settings="switchView('setup', true)"
+                    @open-wallet="fishWallet.openWalletModal()"
                   />
                 </div>
               </Transition>

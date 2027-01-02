@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { app, type BrowserWindow, type WebContents } from 'electron'
 import { agentStore } from './AgentStore'
 import { formatAgentError, resolveLanguageModel, testAgentModelConnection } from './ModelRegistry'
+import {
+  ManagedProxyError,
+  serializeToolSpecsForProxy,
+  streamManagedProxyTurn,
+  type ProxyToolCall
+} from './ManagedProxyClient'
 import { createExecutableToolSet, listAllToolDescriptors } from './ToolRegistry'
 import { trackVault } from './TrackVault'
 import { matchSkillsForPrompt } from '@common/agent/skillMarkdown'
@@ -296,6 +302,10 @@ export class CeruAgentService {
   }
 
   private isModelConfigured(config: AgentConfig): boolean {
+    if (config.enabled === false) return false
+    if (config.routeMode === 'managed_proxy') {
+      return Boolean(config.managedModelKey?.trim())
+    }
     const preset = AGENT_PROVIDER_PRESETS[config.provider] ?? AGENT_PROVIDER_PRESETS.deepseek
     if (preset.requiresApiKey && !config.apiKey?.trim()) return false
     if (config.provider === 'custom' && (!config.baseURL?.trim() || !config.model?.trim())) {
@@ -465,7 +475,8 @@ export class CeruAgentService {
     const cached = agentStore.getWelcomeDigest()
     const contextKey = computeWelcomeContextKey(liveContext, config.customInstructions)
 
-    if (!this.isModelConfigured(config)) {
+    // 托管模式下严禁后台自动调用 AI 生成欢迎语，杜绝隐形扣费
+    if (config.routeMode === 'managed_proxy' || !this.isModelConfigured(config)) {
       return cached ?? buildFallbackWelcomeDigest(liveContext)
     }
 
@@ -581,7 +592,8 @@ JSON 格式：
     liveContext: AgentLiveContextSnapshot | null
     config: AgentConfig
   }): void {
-    if (!this.isModelConfigured(params.config)) return
+    // 托管模式下跳过后台标题/追问 AI 生成，确保仅用户主动发起的主对话计费
+    if (params.config.routeMode === 'managed_proxy' || !this.isModelConfigured(params.config)) return
 
     void (async () => {
       try {
@@ -880,14 +892,20 @@ JSON 示例：
     sessionId?: string
     prompt: string
     liveContext?: AgentLiveContextSnapshot | null
+    authToken?: string
+    apiBaseUrl?: string
+    managedModelName?: string
   }): Promise<{ runId: string; sessionId: string; messageId: string }> {
     const prompt = String(params.prompt || '').trim()
     if (!prompt) throw new Error('消息内容不能为空')
 
     const config = agentStore.getConfig()
+    const isManaged = config.routeMode === 'managed_proxy'
     trackVault.bindPersistenceFile(agentStore.trackVaultFile)
-    // 主对话按用户在输入栏选的思考强度走（不支持的协议会被适配层忽略）
-    const model = resolveLanguageModel(config, { reasoning: config.reasoningLevel ?? 'auto' })
+    // 主对话按用户在输入栏选的思考强度走（托管模式由服务端按官方模型能力表解析，不校验本地 BYOK Key）
+    const model = isManaged
+      ? null
+      : resolveLanguageModel(config, { reasoning: config.reasoningLevel ?? 'auto' })
 
     let session = params.sessionId ? await agentStore.getSession(params.sessionId) : null
     if (!session) {
@@ -973,7 +991,7 @@ JSON 示例：
       }
     }
 
-    const { tools } = createExecutableToolSet(config, {
+    const { tools, specsByName } = createExecutableToolSet(config, {
       invokeRendererTool: (toolName, args, signal) =>
         this.invokeRendererTool(params.sender, toolName, args, signal),
       getLiveContext: () => params.liveContext ?? null,
@@ -1129,39 +1147,154 @@ JSON 示例：
     // Run streaming loop asynchronously so IPC returns `{ runId, sessionId, messageId }` immediately
     void (async () => {
       try {
-        const stream = streamText({
-          model,
-          system: systemPrompt,
-          messages: modelMessages,
-          tools,
-          stopWhen: stepCountIs(config.maxSteps),
-          temperature: config.temperature,
-          abortSignal: abortController.signal
-        })
+        if (isManaged) {
+          const proxyTools = serializeToolSpecsForProxy(specsByName)
+          const modelKey = (config.managedModelKey || 'ceru-deepseek-v4').trim()
+          const modelName = (
+            params.managedModelName ||
+            config.managedModelName ||
+            modelKey
+          ).trim()
+          const apiBaseUrl = (params.apiBaseUrl || '').trim()
+          if (!apiBaseUrl) {
+            throw new ManagedProxyError({
+              code: 'AI_SERVICE_PAUSED',
+              message: '未配置官方托管代理地址，请稍后重试或切换自带 API Key'
+            })
+          }
 
-        for await (const chunk of stream.fullStream) {
-          if (abortController.signal.aborted) break
+          let totalIn = 0
+          let totalOut = 0
+          let totalReason = 0
+          let totalCost = 0
+          let lastBalance: number | undefined
+          let settledModelKey = modelKey
+          let settledModelName = modelName
 
-          if (chunk.type === 'text-delta') {
-            appendTextDelta(chunk.text)
+          for (let step = 0; step < config.maxSteps; step++) {
+            if (abortController.signal.aborted) break
+
+            const historySnapshot = session!.messages.slice(0, session!.messages.length - 1)
+            if (assistantMessage.parts.length > 0) {
+              historySnapshot.push(assistantMessage)
+            }
+
+            const pendingCalls: ProxyToolCall[] = []
+            for await (const chunk of streamManagedProxyTurn({
+              apiBaseUrl,
+              authToken: params.authToken,
+              modelKey,
+              modelName,
+              systemPrompt,
+              history: historySnapshot,
+              tools: proxyTools,
+              reasoningLevel: config.reasoningLevel ?? 'auto',
+              temperature: config.temperature,
+              signal: abortController.signal
+            })) {
+              if (abortController.signal.aborted) break
+              if (chunk.type === 'text-delta') {
+                appendTextDelta(chunk.delta)
+                this.emitEvent(params.sender, {
+                  type: 'text-delta',
+                  runId,
+                  sessionId,
+                  messageId: assistantMessageId,
+                  delta: chunk.delta
+                })
+              } else if (chunk.type === 'reasoning-delta') {
+                appendReasoningDelta(chunk.delta)
+                this.emitEvent(params.sender, {
+                  type: 'reasoning-delta',
+                  runId,
+                  sessionId,
+                  messageId: assistantMessageId,
+                  delta: chunk.delta
+                })
+              } else if (chunk.type === 'tool-call') {
+                pendingCalls.push(chunk.call)
+              } else if (chunk.type === 'usage') {
+                totalIn += chunk.usage.inputTokens
+                totalOut += chunk.usage.outputTokens
+                totalReason += chunk.usage.reasoningTokens
+                totalCost += chunk.usage.costMilli
+                if (typeof chunk.usage.balanceAfterMilli === 'number') {
+                  lastBalance = chunk.usage.balanceAfterMilli
+                }
+                if (chunk.usage.modelKey) settledModelKey = chunk.usage.modelKey
+                if (chunk.usage.modelName) settledModelName = chunk.usage.modelName
+              }
+            }
+
+            if (pendingCalls.length === 0 || abortController.signal.aborted) break
+
+            for (const call of pendingCalls) {
+              if (abortController.signal.aborted) break
+              const toolDef = tools[call.name] as any
+              if (toolDef && typeof toolDef.execute === 'function') {
+                await toolDef.execute(call.args, {
+                  toolCallId: call.id,
+                  messages: [],
+                  abortSignal: abortController.signal
+                })
+              }
+            }
+          }
+
+          if (totalCost > 0) {
+            const usage = {
+              modelKey: settledModelKey,
+              modelName: settledModelName,
+              inputTokens: totalIn,
+              outputTokens: totalOut,
+              reasoningTokens: totalReason,
+              costMilli: totalCost,
+              ...(typeof lastBalance === 'number' ? { balanceAfterMilli: lastBalance } : {})
+            }
+            assistantMessage.usageMeta = usage
             this.emitEvent(params.sender, {
-              type: 'text-delta',
+              type: 'turn-usage',
               runId,
               sessionId,
               messageId: assistantMessageId,
-              delta: chunk.text
+              usage
             })
-          } else if (chunk.type === 'reasoning-delta') {
-            appendReasoningDelta(chunk.text)
-            this.emitEvent(params.sender, {
-              type: 'reasoning-delta',
-              runId,
-              sessionId,
-              messageId: assistantMessageId,
-              delta: chunk.text
-            })
-          } else if (chunk.type === 'error') {
-            throw chunk.error
+          }
+        } else {
+          const stream = streamText({
+            model: model!,
+            system: systemPrompt,
+            messages: modelMessages,
+            tools,
+            stopWhen: stepCountIs(config.maxSteps),
+            temperature: config.temperature,
+            abortSignal: abortController.signal
+          })
+
+          for await (const chunk of stream.fullStream) {
+            if (abortController.signal.aborted) break
+
+            if (chunk.type === 'text-delta') {
+              appendTextDelta(chunk.text)
+              this.emitEvent(params.sender, {
+                type: 'text-delta',
+                runId,
+                sessionId,
+                messageId: assistantMessageId,
+                delta: chunk.text
+              })
+            } else if (chunk.type === 'reasoning-delta') {
+              appendReasoningDelta(chunk.text)
+              this.emitEvent(params.sender, {
+                type: 'reasoning-delta',
+                runId,
+                sessionId,
+                messageId: assistantMessageId,
+                delta: chunk.text
+              })
+            } else if (chunk.type === 'error') {
+              throw chunk.error
+            }
           }
         }
 
@@ -1224,7 +1357,8 @@ JSON 示例：
         const wasCancelled =
           abortController.signal.aborted ||
           (error instanceof Error && error.name === 'AbortError')
-        const friendly = formatAgentError(error)
+        const errorCode = error instanceof ManagedProxyError ? error.code : undefined
+        const friendly = error instanceof ManagedProxyError ? error.message : formatAgentError(error)
         assistantMessage.status = wasCancelled ? 'cancelled' : 'error'
         for (const p of assistantMessage.parts) {
           if (
@@ -1239,6 +1373,7 @@ JSON 示例：
         }
         if (!wasCancelled) {
           assistantMessage.error = friendly
+          if (errorCode) assistantMessage.errorCode = errorCode
         }
         const summary = await agentStore.saveSession(session!).catch(() => null)
         if (summary) {
@@ -1253,7 +1388,7 @@ JSON 示例：
           sessionId,
           messageId: assistantMessageId,
           status: assistantMessage.status,
-          ...(wasCancelled ? {} : { error: friendly })
+          ...(wasCancelled ? {} : { error: friendly, ...(errorCode ? { errorCode } : {}) })
         })
       } finally {
         this.activeRuns.delete(runId)

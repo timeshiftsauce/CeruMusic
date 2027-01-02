@@ -25,6 +25,10 @@
 
     <!-- AI 助手升级为「小酱」的新特性互动引导弹窗 -->
     <XiaojiangUpgradeDialog />
+
+    <!-- 小鱼干钱包与全局充值成功庆祝遮罩（Duolingo 级编舞 + Canvas 粒子） -->
+    <FishWalletModal />
+    <FishRechargeSuccessOverlay />
   </Provider>
   <router-view v-else />
   <GlobalContextMenu v-if="!isAuxiliaryWindow" />
@@ -37,6 +41,8 @@ import NotificationCenter from '@renderer/components/notifications/NotificationC
 import AppSonner from '@renderer/components/ui/sonner/Sonner.vue'
 import AppUpdateDialog from '@renderer/components/Update/AppUpdateDialog.vue'
 import XiaojiangUpgradeDialog from '@renderer/components/AI/XiaojiangUpgradeDialog.vue'
+import FishWalletModal from '@renderer/components/fish/FishWalletModal.vue'
+import FishRechargeSuccessOverlay from '@renderer/components/fish/FishRechargeSuccessOverlay.vue'
 import {
   openXiaojiangUpgradeGuide,
   shouldAutoShowXiaojiangUpgrade

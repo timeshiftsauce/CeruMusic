@@ -403,6 +403,9 @@ export const desktopApi = {
       sessionId?: string
       prompt: string
       liveContext?: import('@common/agent/types').AgentLiveContextSnapshot | null
+      authToken?: string
+      apiBaseUrl?: string
+      managedModelName?: string
     }): Promise<{ runId: string; sessionId: string; messageId: string }> =>
       ipcRenderer.invoke('agent:send-message', payload),
     cancelRun: (runId?: string): Promise<{ ok: boolean }> =>

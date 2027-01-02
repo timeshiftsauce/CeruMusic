@@ -406,6 +406,15 @@ export class AgentStore {
 
     return {
       enabled: raw?.enabled !== false,
+      routeMode: raw?.routeMode === 'managed_proxy' ? 'managed_proxy' : 'custom_byok',
+      managedModelKey:
+        typeof raw?.managedModelKey === 'string' && raw.managedModelKey.trim()
+          ? raw.managedModelKey.trim().slice(0, 64)
+          : DEFAULT_AGENT_CONFIG.managedModelKey,
+      managedModelName:
+        typeof raw?.managedModelName === 'string' && raw.managedModelName.trim()
+          ? raw.managedModelName.trim().slice(0, 120)
+          : DEFAULT_AGENT_CONFIG.managedModelName,
       provider,
       apiKey,
       baseURL,

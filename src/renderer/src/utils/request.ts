@@ -99,6 +99,11 @@ export class Request {
     return task
   }
 
+  /** 对外暴露当前资源的短期 Access Token 获取入口（供托管 AI 代理动态透传主进程，绝不落盘） */
+  async acquireAccessToken(): Promise<string> {
+    return this.getAccessToken()
+  }
+
   // 私有方法：处理响应错误
   private async handleResponseError(error: any, allowLogoutOn401 = true): Promise<never> {
     const status = error?.response?.status

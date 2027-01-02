@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import type { Router } from 'vue-router'
 import { desktopBridge } from '@renderer/services/desktopBridge'
 import { LocalUserDetailStore } from '@renderer/store/LocalUserDetail'
+import { useFishWalletStore } from '@renderer/store/FishWallet'
+import { FISH_API_BASE_URL, USE_MOCK_FISH, acquireCeruAccessToken } from '@renderer/api/fishWallet'
 import { MessagePlugin } from '@renderer/plugin/notifications'
 import {
   clearXiaojiangUpgradeBadge,
@@ -100,6 +102,9 @@ export const useAgentStore = defineStore('ceru-agent', () => {
 
   const isConfigured = computed(() => {
     if (config.value.enabled === false) return false
+    if (config.value.routeMode === 'managed_proxy') {
+      return Boolean(config.value.managedModelKey?.trim())
+    }
     const preset = AGENT_PROVIDER_PRESETS[config.value.provider] ?? AGENT_PROVIDER_PRESETS.deepseek
     if (preset.requiresApiKey && !config.value.apiKey?.trim()) return false
     if (config.value.provider === 'custom' && (!config.value.baseURL?.trim() || !config.value.model?.trim())) {
@@ -321,6 +326,16 @@ export const useAgentStore = defineStore('ceru-agent', () => {
 
   let reasoningProfileSeq = 0
   async function refreshReasoningProfile(): Promise<void> {
+    if (config.value.routeMode === 'managed_proxy') {
+      const fishWallet = useFishWalletStore()
+      const m = fishWallet.findModel(config.value.managedModelKey)
+      reasoningProfile.value = m?.reasoningProfile ?? {
+        supported: true,
+        canDisable: true,
+        efforts: ['low', 'high', 'max']
+      }
+      return
+    }
     if (!supportsReasoningControl(config.value)) {
       reasoningProfile.value = { supported: false, canDisable: false, efforts: [] }
       return
@@ -342,7 +357,14 @@ export const useAgentStore = defineStore('ceru-agent', () => {
   }
 
   watch(
-    () => [config.value.provider, config.value.model, config.value.baseURL] as const,
+    () =>
+      [
+        config.value.routeMode,
+        config.value.managedModelKey,
+        config.value.provider,
+        config.value.model,
+        config.value.baseURL
+      ] as const,
     () => void refreshReasoningProfile(),
     { immediate: true }
   )
@@ -438,6 +460,47 @@ export const useAgentStore = defineStore('ceru-agent', () => {
       status: 'completed'
     }
     messages.value.push(optimisticUser)
+
+    const isManaged = config.value.routeMode === 'managed_proxy'
+    let authToken: string | undefined
+    let apiBaseUrl: string | undefined
+    let managedModelName: string | undefined
+    if (isManaged) {
+      const fishWallet = useFishWalletStore()
+      fishWallet.ensureInitialized()
+      const gate = fishWallet.preflightManagedTurn(config.value)
+      if (gate) {
+        messages.value.push({
+          id: `local_gate_${Date.now()}`,
+          role: 'assistant',
+          parts: [],
+          createdAt: Date.now(),
+          status: 'error',
+          errorCode: gate.code,
+          error: gate.message
+        })
+        return
+      }
+      try {
+        authToken = await acquireCeruAccessToken()
+      } catch (err) {
+        messages.value.push({
+          id: `local_auth_${Date.now()}`,
+          role: 'assistant',
+          parts: [],
+          createdAt: Date.now(),
+          status: 'error',
+          errorCode: 'UNAUTHENTICATED',
+          error: err instanceof Error ? err.message : '登录状态已失效，请重新登录'
+        })
+        return
+      }
+      apiBaseUrl = USE_MOCK_FISH ? 'mock://fish' : FISH_API_BASE_URL
+      managedModelName =
+        fishWallet.findModel(config.value.managedModelKey)?.displayName ||
+        config.value.managedModelName
+    }
+
     isStreaming.value = true
 
     try {
@@ -445,7 +508,8 @@ export const useAgentStore = defineStore('ceru-agent', () => {
       const res = await desktopBridge.api.agent.sendMessage({
         sessionId: currentSessionId.value || undefined,
         prompt,
-        liveContext
+        liveContext,
+        ...(isManaged ? { authToken, apiBaseUrl, managedModelName } : {})
       })
       currentSessionId.value = res.sessionId
       activeRunId.value = res.runId
@@ -698,6 +762,16 @@ export const useAgentStore = defineStore('ceru-agent', () => {
         break
       }
 
+      case 'turn-usage': {
+        if (event.sessionId !== currentSessionId.value) return
+        const msg = messages.value.find((m) => m.id === event.messageId)
+        if (msg) {
+          msg.usageMeta = event.usage
+        }
+        useFishWalletStore().applyUsageSettlement(event.usage)
+        break
+      }
+
       case 'turn-finish': {
         if (activeRunId.value === event.runId) {
           isStreaming.value = false
@@ -708,9 +782,14 @@ export const useAgentStore = defineStore('ceru-agent', () => {
         if (event.sessionId === currentSessionId.value) {
           const msg = ensureAssistantMessage(event.messageId)
           msg.status = event.status
+          if (event.errorCode) {
+            msg.errorCode = event.errorCode
+          }
           if (event.error) {
             msg.error = event.error
-            MessagePlugin.error(event.error)
+            if (!event.errorCode) {
+              MessagePlugin.error(event.error)
+            }
           }
         }
         break
